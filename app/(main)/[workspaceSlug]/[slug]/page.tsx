@@ -42,6 +42,20 @@ export default function PageView() {
   const lastKnownContent = useRef<string | null>(null)
   const [externalUpdate, setExternalUpdate] = useState(false)
   const editorRef = useRef<TiptapEditorRef | null>(null)
+  const isUserEditing = useRef(false)
+  const editingTimeout = useRef<NodeJS.Timeout | null>(null)
+
+  // Mark user as editing when they type
+  const markAsEditing = useCallback(() => {
+    isUserEditing.current = true
+    if (editingTimeout.current) {
+      clearTimeout(editingTimeout.current)
+    }
+    // User is "done editing" after 3 seconds of inactivity
+    editingTimeout.current = setTimeout(() => {
+      isUserEditing.current = false
+    }, 3000)
+  }, [])
 
   // Detect external content changes (from other users)
   useEffect(() => {
@@ -58,29 +72,42 @@ export default function PageView() {
     // If content changed and we didn't cause it
     if (currentContent !== lastKnownContent.current) {
       lastKnownContent.current = currentContent
-      setExternalUpdate(true)
 
-      // Find who updated it
-      const updater = page.updatedBy
-      toast.info("Página actualizada", {
-        description: "El contenido fue modificado por otro usuario",
-        action: {
-          label: "Recargar",
-          onClick: () => {
-            // Trigger editor content refresh
-            if (editorRef.current) {
-              try {
-                const newContent = currentContent ? JSON.parse(currentContent) : ""
-                editorRef.current.setContent(newContent)
-              } catch {
-                editorRef.current.setContent(currentContent || "")
+      // If user is not actively editing, apply changes automatically
+      if (!isUserEditing.current && editorRef.current) {
+        try {
+          const newContent = currentContent ? JSON.parse(currentContent) : ""
+          editorRef.current.setContent(newContent)
+          toast.success("Contenido sincronizado", {
+            description: "La página fue actualizada por otro usuario",
+            duration: 3000,
+          })
+        } catch {
+          editorRef.current.setContent(currentContent || "")
+        }
+        setExternalUpdate(false)
+      } else {
+        // User is editing, show warning but don't overwrite their changes
+        setExternalUpdate(true)
+        toast.info("Cambios detectados", {
+          description: "Hay nuevos cambios. Se aplicarán cuando termines de editar.",
+          action: {
+            label: "Aplicar ahora",
+            onClick: () => {
+              if (editorRef.current) {
+                try {
+                  const newContent = currentContent ? JSON.parse(currentContent) : ""
+                  editorRef.current.setContent(newContent)
+                } catch {
+                  editorRef.current.setContent(currentContent || "")
+                }
               }
-            }
-            setExternalUpdate(false)
+              setExternalUpdate(false)
+            },
           },
-        },
-        duration: 10000,
-      })
+          duration: 10000,
+        })
+      }
     }
   }, [page?.content, page?.updatedBy])
 
@@ -205,6 +232,7 @@ export default function PageView() {
         content={initialContent}
         onSave={handleSave}
         onWikiLinkClick={handleWikiLinkClick}
+        onTyping={markAsEditing}
         editable={canEdit}
         ref={editorRef}
       />

@@ -21,7 +21,8 @@
       "Bash(Remove-Item -Force -Recurse \"C:\\\\Users\\\\charr\\\\Repos\\\\coinestate-wiki\\\\.next\\\\dev\\\\lock\")",
       "Bash(git add:*)",
       "Bash(git commit:*)",
-      "Bash(git push:*)"
+      "Bash(git push:*)",
+      "Bash(npx vercel:*)"
     ]
   }
 }

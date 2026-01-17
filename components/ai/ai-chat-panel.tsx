@@ -70,7 +70,34 @@ export function AIChatPanel({ workspaceId, pageContext }: AIChatPanelProps) {
       })
     } catch (err) {
       console.error("Error sending message:", err)
-      setError("Error al enviar el mensaje")
+
+      // Extract detailed error information
+      let errorMessage = "Error al enviar el mensaje"
+
+      if (err && typeof err === 'object') {
+        const error = err as any
+
+        // Check for specific error types
+        if (error.message?.includes('rate limit') || error.message?.includes('429')) {
+          errorMessage = "⚠️ Límite de solicitudes alcanzado. El modelo gratuito está temporalmente limitado. Por favor espera unos minutos o configura tu propia API key."
+        } else if (error.message?.includes('Provider returned error')) {
+          errorMessage = `❌ Error del proveedor de IA: ${error.message}`
+        } else if (error.statusCode) {
+          errorMessage = `❌ Error HTTP ${error.statusCode}: ${error.message || 'Error desconocido'}`
+        } else if (error.message) {
+          errorMessage = `❌ ${error.message}`
+        }
+
+        // Log detailed error for debugging
+        console.error('Detailed AI Error:', {
+          message: error.message,
+          statusCode: error.statusCode,
+          cause: error.cause,
+          responseBody: error.responseBody,
+        })
+      }
+
+      setError(errorMessage)
       setLocalInput(messageContent)
     }
   }

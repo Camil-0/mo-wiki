@@ -139,6 +139,8 @@ REGLAS:
 - NUNCA inventes información que no esté en el contexto`
 
     const model = getAIModel()
+    console.log("🤖 AI Model being used:", process.env.AI_MODEL || "meta-llama/llama-3.3-70b-instruct:free (default)")
+    console.log("📡 OpenRouter API Key present:", !!process.env.OPENROUTER_API_KEY)
 
     const result = streamText({
       model,
@@ -156,21 +158,49 @@ REGLAS:
     // Provide more specific error messages
     let errorMessage = "Error al procesar la pregunta"
     let statusCode = 500
+    let errorDetails: any = {}
 
     if (error instanceof Error) {
-      if (error.message.includes("API key")) {
-        errorMessage = "Error de configuración del servicio de IA"
-      } else if (error.message.includes("rate limit") || error.message.includes("429")) {
-        errorMessage = "Demasiadas solicitudes. Por favor, espera un momento."
+      errorDetails = {
+        message: error.message,
+        name: error.name,
+        stack: error.stack?.split('\n').slice(0, 3),
+      }
+
+      // Check for rate limiting
+      if (error.message.includes('rate limit') || error.message.includes('429')) {
+        errorMessage = "Límite de solicitudes alcanzado. El modelo gratuito está temporalmente limitado."
         statusCode = 429
-      } else if (error.message.includes("timeout")) {
+
+        // Extract model info from error if available
+        const modelMatch = error.message.match(/(google|meta-llama|deepseek)\/[^\s]+/i)
+        if (modelMatch) {
+          errorDetails.attemptedModel = modelMatch[0]
+          errorMessage += ` (Modelo: ${modelMatch[0]})`
+        }
+      } else if (error.message.includes('API key')) {
+        errorMessage = "Error de configuración del servicio de IA"
+        errorDetails.hint = "Verifica que OPENROUTER_API_KEY esté configurada correctamente"
+      } else if (error.message.includes('timeout')) {
         errorMessage = "La solicitud tardó demasiado. Intenta de nuevo."
         statusCode = 504
+      } else if (error.message.includes('Provider returned error')) {
+        errorMessage = `Error del proveedor: ${error.message}`
+        errorDetails.provider = "OpenRouter"
       }
     }
 
+    // Add environment info to error details
+    errorDetails.configuredModel = process.env.AI_MODEL || 'meta-llama/llama-3.3-70b-instruct:free (default)'
+    errorDetails.apiKeyPresent = !!process.env.OPENROUTER_API_KEY
+
+    console.error('❌ AI Error Details:', errorDetails)
+
     return new Response(
-      JSON.stringify({ error: errorMessage }),
+      JSON.stringify({
+        error: errorMessage,
+        details: process.env.NODE_ENV === 'development' ? errorDetails : undefined
+      }),
       { status: statusCode, headers: { "Content-Type": "application/json" } }
     )
   }

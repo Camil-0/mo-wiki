@@ -12,6 +12,10 @@ const raleway = Raleway({
 export const metadata: Metadata = {
   title: "CoinEstate Wiki",
   description: "Knowledge base interna para CoinEstate",
+  icons: {
+    icon: "/icons/icon-30x30.png",
+    apple: "/icons/icon-100x100.png",
+  },
 }
 
 export default function RootLayout({

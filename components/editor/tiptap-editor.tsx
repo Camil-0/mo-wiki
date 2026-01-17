@@ -22,6 +22,7 @@ interface TiptapEditorProps {
   content: any
   onSave: (content: string) => Promise<void>
   onWikiLinkClick: (title: string) => void
+  onTyping?: () => void
   placeholder?: string
   editable?: boolean
 }
@@ -38,6 +39,7 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
       content,
       onSave,
       onWikiLinkClick,
+      onTyping,
       placeholder = "Escribe algo o usa [[ para crear un wikilink...",
       editable = true,
     },
@@ -123,6 +125,8 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
         },
       },
       onUpdate: ({ editor }) => {
+        // Notify that user is typing
+        onTyping?.()
         const json = JSON.stringify(editor.getJSON())
         debouncedSave(json)
       },
