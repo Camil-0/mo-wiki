@@ -1,26 +1,29 @@
-import type { Metadata } from "next";
-import { Raleway } from "next/font/google";
-import "./globals.css";
+import type { Metadata } from "next"
+import { Raleway } from "next/font/google"
+import { Providers } from "@/components/providers"
+import "./globals.css"
 
 const raleway = Raleway({
   subsets: ["latin"],
   variable: "--font-raleway",
   display: "swap",
-});
+})
 
 export const metadata: Metadata = {
   title: "CoinEstate Wiki",
-  description: "Knowledge base interna",
-};
+  description: "Knowledge base interna para CoinEstate",
+}
 
 export default function RootLayout({
   children,
 }: Readonly<{
-  children: React.ReactNode;
+  children: React.ReactNode
 }>) {
   return (
-    <html lang="es" className="dark">
-      <body className={raleway.variable}>{children}</body>
+    <html lang="es" className="dark" suppressHydrationWarning>
+      <body className={`${raleway.variable} font-sans antialiased`}>
+        <Providers>{children}</Providers>
+      </body>
     </html>
-  );
+  )
 }

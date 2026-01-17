@@ -8,13 +8,29 @@
  * @module
  */
 
+import type * as pages from "../pages.js";
+import type * as presence from "../presence.js";
+import type * as search from "../search.js";
+import type * as templates from "../templates.js";
+import type * as users from "../users.js";
+import type * as utils from "../utils.js";
+import type * as workspaces from "../workspaces.js";
+
 import type {
   ApiFromModules,
   FilterApi,
   FunctionReference,
 } from "convex/server";
 
-declare const fullApi: ApiFromModules<{}>;
+declare const fullApi: ApiFromModules<{
+  pages: typeof pages;
+  presence: typeof presence;
+  search: typeof search;
+  templates: typeof templates;
+  users: typeof users;
+  utils: typeof utils;
+  workspaces: typeof workspaces;
+}>;
 
 /**
  * A utility for referencing Convex functions in your app's public API.

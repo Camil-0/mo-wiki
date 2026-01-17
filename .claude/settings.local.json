@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__filesystem__directory_tree",
+      "mcp__filesystem__list_directory_with_sizes",
+      "mcp__filesystem__list_directory",
+      "mcp__filesystem__search_files",
+      "mcp__filesystem__read_multiple_files",
+      "mcp__filesystem__create_directory",
+      "Bash(timeout 10 cat:*)",
+      "Bash(npx convex:*)",
+      "Bash(npm run dev:*)",
+      "Bash(curl:*)",
+      "Bash(npm install:*)",
+      "Bash(pnpm add:*)",
+      "Bash(pnpm list:*)",
+      "Bash(taskkill:*)",
+      "Bash(pnpm install:*)",
+      "mcp__filesystem__read_text_file",
+      "Bash(pnpm run build:*)",
+      "Bash(Remove-Item -Force -Recurse \"C:\\\\Users\\\\charr\\\\Repos\\\\coinestate-wiki\\\\.next\\\\dev\\\\lock\")",
+      "Bash(git add:*)"
+    ]
+  }
+}
