@@ -19,10 +19,6 @@ function getMessageContent(message: UIMessage): string {
             .map((part) => part.text)
             .join("")
     }
-    // Fallback for content string
-    if (typeof message.content === "string") {
-        return message.content
-    }
     return ""
 }
 

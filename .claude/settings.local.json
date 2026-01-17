@@ -19,7 +19,9 @@
       "mcp__filesystem__read_text_file",
       "Bash(pnpm run build:*)",
       "Bash(Remove-Item -Force -Recurse \"C:\\\\Users\\\\charr\\\\Repos\\\\coinestate-wiki\\\\.next\\\\dev\\\\lock\")",
-      "Bash(git add:*)"
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git push:*)"
     ]
   }
 }

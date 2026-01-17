@@ -1,9 +1,15 @@
-import { streamText, type CoreMessage } from "ai"
+import { streamText } from "ai"
 import { getAIModel } from "@/lib/ai-config"
 import { ConvexHttpClient } from "convex/browser"
 import { api } from "@/convex/_generated/api"
 import { auth } from "@clerk/nextjs/server"
 import { Id } from "@/convex/_generated/dataModel"
+
+// Simple message type for streamText
+type SimpleMessage = {
+  role: "user" | "assistant"
+  content: string
+}
 
 // Extract text content from UI message parts
 function extractTextContent(message: {
@@ -23,14 +29,14 @@ function extractTextContent(message: {
   return ""
 }
 
-// Convert UI messages to CoreMessage format for streamText
-function convertToCoreMessages(
+// Convert UI messages to simple message format for streamText
+function convertToSimpleMessages(
   messages: Array<{
     role: string
     parts?: Array<{ type: string; text?: string }>
     content?: string
   }>
-): CoreMessage[] {
+): SimpleMessage[] {
   return messages
     .filter((msg) => msg.role === "user" || msg.role === "assistant")
     .map((msg) => ({
@@ -84,8 +90,8 @@ export async function POST(req: Request) {
       )
     }
 
-    // Convert UI messages to CoreMessage format
-    const coreMessages = convertToCoreMessages(messages)
+    // Convert UI messages to simple message format
+    const simpleMessages = convertToSimpleMessages(messages)
 
     // Extract last user message content for context search
     const lastUserMessage = messages[messages.length - 1]
@@ -137,7 +143,7 @@ REGLAS:
     const result = streamText({
       model,
       system: systemPrompt,
-      messages: coreMessages,
+      messages: simpleMessages,
       temperature: 0.7,
     })
 

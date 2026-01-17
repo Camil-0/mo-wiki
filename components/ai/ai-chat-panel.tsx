@@ -66,7 +66,7 @@ export function AIChatPanel({ workspaceId, pageContext }: AIChatPanelProps) {
     try {
       await sendMessage({
         role: "user",
-        content: messageContent,
+        parts: [{ type: "text", text: messageContent }],
       })
     } catch (err) {
       console.error("Error sending message:", err)
