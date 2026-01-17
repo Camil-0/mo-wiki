@@ -62,8 +62,8 @@ export function getAIModel() {
     throw new Error('OPENROUTER_API_KEY no configurada en .env.local');
   }
 
-  // Usar modelo de .env o default (modelo gratuito por defecto)
-  const modelName = process.env.AI_MODEL || AI_MODELS['gemini-flash-free'];
+  // Usar modelo de .env o default (llama-70b-free es generalmente más estable que gemini-flash-free)
+  const modelName = process.env.AI_MODEL || AI_MODELS['llama-70b-free'];
 
   return openrouter(modelName);
 }
@@ -73,7 +73,7 @@ export function getCurrentAIInfo(): {
   model: string;
   provider: string;
 } {
-  const modelName = process.env.AI_MODEL || AI_MODELS['llama-70b'];
+  const modelName = process.env.AI_MODEL || AI_MODELS['llama-70b-free'];
 
   return {
     model: modelName,
