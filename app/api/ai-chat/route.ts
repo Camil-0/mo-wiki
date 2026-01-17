@@ -129,7 +129,7 @@ export async function POST(req: Request) {
 ${context}
 
 REGLAS:
-- Respuestas CORTAS y directas (1-3 oraciones máximo)
+- Respuestas claras y concisas: máximo 3 párrafos cortos según convenga
 - Sin formato markdown, solo texto plano
 - Si sabes la respuesta, dala directo sin preámbulos
 - Si no hay info suficiente, di "No tengo esa información en la wiki"
@@ -145,6 +145,7 @@ REGLAS:
       system: systemPrompt,
       messages: simpleMessages,
       temperature: 0.7,
+      maxOutputTokens: 500,
     })
 
     // Use toUIMessageStreamResponse for AI SDK v6 transport compatibility
