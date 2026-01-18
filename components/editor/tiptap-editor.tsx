@@ -38,7 +38,8 @@ const CollabExtension = Extension.create<{ version: number; clientID: string | n
 
 // Helper to check if collab plugin is installed
 function hasCollabPlugin(state: EditorState): boolean {
-  return state.plugins.some((p) => p.key?.startsWith?.('collab$'))
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return state.plugins.some((p: any) => p.key?.startsWith?.('collab$'))
 }
 
 interface TiptapEditorProps {
@@ -63,7 +64,7 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
       workspaceId,
       pageId,
       content,
-      onSave: _onSave, // Kept for interface compatibility, unused in collab mode
+      onSave: _onSave, // eslint-disable-line @typescript-eslint/no-unused-vars -- Kept for interface compatibility, unused in collab mode
       onWikiLinkClick,
       onTyping,
       placeholder = "Escribe algo o usa [[ para crear un wikilink...",
@@ -261,19 +262,19 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
           }
         }
         pendingStepsApplied.current = true
-        setCollabReady(true) // eslint-disable-line react-hooks/set-state-in-effect -- Intentional: signal collab readiness after applying pending steps
+        setCollabReady(true)
       } catch (err) {
         console.error('[Collab] Error applying pending steps:', err)
         pendingStepsApplied.current = true
-        setCollabReady(true) // eslint-disable-line react-hooks/set-state-in-effect -- Intentional: signal collab readiness even on error to avoid blocking
+        setCollabReady(true)
       }
     }, [editor, initialCollab])
 
     // Reset pending steps flag, captured content, and collabReady when page changes
-    useEffect(() => {
+    useEffect(() => { // eslint-disable-line react-hooks/set-state-in-effect -- Intentional: reset state on page change
       pendingStepsApplied.current = false
-      setCapturedContent(null) // eslint-disable-line react-hooks/set-state-in-effect -- Intentional: reset state on page change
-      setCollabReady(false) // eslint-disable-line react-hooks/set-state-in-effect -- Intentional: reset state on page change
+      setCapturedContent(null)
+      setCollabReady(false)
     }, [pageId])
 
     // Sync Hook for ongoing collaboration
