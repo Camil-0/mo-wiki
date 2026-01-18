@@ -197,42 +197,18 @@ export const saveSnapshot = mutation({
                 updatedAt: Date.now(),
             })
 
-            // Only clean up old steps periodically to avoid excessive reads
-            // Check how many steps exist below the new snapshot version
-            const stepGap = args.version - currentSnapshot
-
-            // Only clean if there's a significant gap (steps to clean)
-            if (stepGap > CLEANUP_THRESHOLD) {
-                const oldSteps = await ctx.db
-                    .query("steps")
-                    .withIndex("by_page_version", (q) =>
-                        q.eq("pageId", args.pageId).lte("version", args.version)
-                    )
-                    .take(MAX_STEPS_TO_DELETE_PER_SAVE)
-
-                // Delete old steps
-                for (const step of oldSteps) {
-                    await ctx.db.delete(step._id)
-                }
-
-                return {
-                    success: true,
-                    stepsDeleted: oldSteps.length,
-                    moreToClean: oldSteps.length === MAX_STEPS_TO_DELETE_PER_SAVE
-                }
-            }
-
-            return { success: true, stepsDeleted: 0, moreToClean: false }
+            return { success: true }
         }
 
-        return { success: true, stepsDeleted: 0, moreToClean: false }
+        return { success: true }
     }
 })
 
-// Separate mutation for manual cleanup - can be called periodically
+// Separate mutation for manual cleanup - call this periodically or via scheduled job
 export const cleanupOldSteps = mutation({
     args: {
         pageId: v.id("pages"),
+        limit: v.optional(v.number()),
     },
     handler: async (ctx, args) => {
         const access = await checkPageAccess(ctx, args.pageId)
@@ -242,6 +218,7 @@ export const cleanupOldSteps = mutation({
 
         const page = access.page
         const snapshotVersion = page.snapshotVersion || 0
+        const deleteLimit = args.limit || 25 // Very small batch to avoid limits
 
         // Delete steps up to snapshot version in small batches
         const oldSteps = await ctx.db
@@ -249,7 +226,7 @@ export const cleanupOldSteps = mutation({
             .withIndex("by_page_version", (q) =>
                 q.eq("pageId", args.pageId).lte("version", snapshotVersion)
             )
-            .take(MAX_STEPS_TO_DELETE_PER_SAVE)
+            .take(deleteLimit)
 
         for (const step of oldSteps) {
             await ctx.db.delete(step._id)
@@ -257,8 +234,7 @@ export const cleanupOldSteps = mutation({
 
         return {
             deleted: oldSteps.length,
-            moreToClean: oldSteps.length === MAX_STEPS_TO_DELETE_PER_SAVE
+            moreToClean: oldSteps.length === deleteLimit
         }
     }
 })
-
