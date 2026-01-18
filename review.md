@@ -79,3 +79,32 @@
 1.  **Step Pruning**: Implement a scheduled job (Convex Cron) or a trigger in `saveSnapshot` to delete rows from `collabSteps` where `version <= snapshotVersion`. This keeps the database lean.
 2.  **Scrum Reordering**: Refine `moveCard` logic in `onDragEnd` to support dropping a card *between* two other cards in a different column (currently defaults to end or requires specific index calculation).
 3.  **Conflict Resolution**: While robust, the current editor just "retries" on version mismatch. For offline-heavy use cases, implementing client-side rebasing (adjusting local steps against incoming server steps) would be the "Gold Standard", though the current system is sufficient for online-first use.
+
+---
+
+## Bug Fixes Applied (January 2026)
+
+### Issue: `Cannot read properties of undefined (reading 'unconfirmed')`
+
+**Root Cause**: The `sendableSteps()` function from `@tiptap/pm/collab` returns `undefined` when the collab plugin is not installed in the editor. This happened because:
+
+1.  The `useConvexCollab` hook was being called before the collab plugin was properly initialized
+2.  The editor could be created without the `CollabExtension` when `collabState` hadn't loaded yet
+3.  The hook then tried to access `.unconfirmed` on the undefined result
+
+**Fixes Applied**:
+
+1.  **`use-convex-collab.ts`**:
+    *   Added safety checks to verify the collab plugin is installed before calling `sendableSteps()` or `receiveTransaction()`
+    *   Added `pageId` checks to prevent queries/mutations with undefined pageId
+    *   Wrapped `receiveTransaction()` in try-catch for additional resilience
+
+2.  **`tiptap-editor.tsx`**:
+    *   Improved the `useEditor` dependency array to force reinitialization when collab state loads
+    *   Added conditional logic to only pass the editor to `useConvexCollab` when properly ready
+    *   Added safety checks in `debouncedSave` for collab plugin existence
+
+3.  **`convex/collab.ts`**:
+    *   Added proper authentication and authorization checks (`checkPageAccess`) to all queries and mutations
+    *   This matches the security model used in `pages.ts` and other modules
+    *   Viewers are now properly restricted from editing operations

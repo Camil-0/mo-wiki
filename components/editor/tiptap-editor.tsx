@@ -102,7 +102,15 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
           // 1. Save Snapshot (Collab-aware persistence)
           // We need the current version from the editor state to tag the snapshot correctly
           const { getVersion } = await import("@tiptap/pm/collab")
-          const version = getVersion(editorInstance.state)
+
+          // Safety check: Ensure collab plugin is installed before getting version
+          const collabPluginKey = 'collab$'
+          const hasCollabPlugin = editorInstance.state.plugins.some(
+            (p: any) => p.key?.startsWith?.(collabPluginKey)
+          )
+
+          // Only get version if collab plugin exists, otherwise default to effectiveVersion or 0
+          const version = hasCollabPlugin ? getVersion(editorInstance.state) : effectiveVersion
 
           await saveSnapshot({
             pageId,
@@ -193,27 +201,19 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
         debouncedSave(json, editor)
       },
       immediatelyRender: false,
-    }, [isReady ? "ready" : "loading"])
-    // ^ Key dependency to force re-initialization when ready state changes, 
-    // although simply waiting to render handles it better. 
-    // But useEditor hook runs unconditionally.
-    // So passing a dependency array to useEditor is the right way to update extensions?
-    // useEditor doesn't officially support dynamic extensions easily except via re-mount.
-    // The key prop is not available on the hook.
-    // However, since we return NULL when !isReady, the editor is not mounted?
-    // No, hooks run before return.
-    // If we want to DELAY useEditor until ready, we must conditionally call it? No, hooks rules.
-    // Solution: We rely on the fact that if !isReady, we don't render <EditorContent>.
-    // BUT the hook runs BEFORE that.
-    // So useEditor runs with `pageId && collabState` being undefined/false first time.
-    // Then it effectively initializes WITHOUT collab.
-    // Then when `collabState` arrives, component re-renders. 
-    // We need useEditor to re-initialize.
-    // useEditor has a dependency array as 2nd arg.
+    }, [isReady, effectiveVersion])
+    // ^ Dependency array forces useEditor to reinitialize when collab state loads
+    // and the effective version changes. This ensures the Collab plugin is properly installed.
 
-
-    // Sync Hook
-    useConvexCollab(editor, pageId as Id<"pages">, clientId, effectiveVersion)
+    // Sync Hook - only call when we have a valid pageId and the editor is ready with collab
+    // The hook itself also has safety checks, but we avoid unnecessary calls
+    const collabHookActive = !!pageId && isReady
+    useConvexCollab(
+      collabHookActive ? editor : null,
+      pageId as Id<"pages">,
+      clientId,
+      effectiveVersion
+    )
 
     // Expose methods via ref for external content updates
     useImperativeHandle(

@@ -15,8 +15,9 @@ export function useConvexCollab(editor: Editor | null, pageId: Id<"pages">, clie
     const [clientVersion, setClientVersion] = useState(initialVersion)
 
     // 2. Poll/Subscribe for steps newer than our current version
+    // Skip if pageId is not defined or if clientVersion is negative (not ready)
     const newSteps = useQuery(api.collab.getSteps,
-        clientVersion >= 0 ? { pageId, version: clientVersion } : "skip"
+        (pageId && clientVersion >= 0) ? { pageId, version: clientVersion } : "skip"
     )
 
     const sendSteps = useMutation(api.collab.sendSteps)
@@ -33,6 +34,14 @@ export function useConvexCollab(editor: Editor | null, pageId: Id<"pages">, clie
     useEffect(() => {
         if (!editor || !newSteps || newSteps.length === 0) return
 
+        // Safety check: Ensure collab plugin is installed before receiving
+        const collabPluginKey = 'collab$'
+        const hasCollabPlugin = editor.state.plugins.some(p => (p as any).key?.startsWith?.(collabPluginKey))
+        if (!hasCollabPlugin) {
+            console.warn('[Collab] Cannot receive steps - collab plugin not installed')
+            return
+        }
+
         // Apply steps
         const view = editor.view
         const state = editor.state
@@ -42,28 +51,42 @@ export function useConvexCollab(editor: Editor | null, pageId: Id<"pages">, clie
         const clientIds = newSteps.map(s => s.clientId) // clientId is string/number
 
         // Dispatch transaction
-        const tr = receiveTransaction(
-            state,
-            pmSteps,
-            clientIds
-        )
+        try {
+            const tr = receiveTransaction(
+                state,
+                pmSteps,
+                clientIds
+            )
 
-        if (tr) {
-            view.dispatch(tr)
-            // Update our local version to the TIP of what we just received
-            // The last step's version
-            const lastStepVersion = newSteps[newSteps.length - 1].version
-            console.log(`[Collab] Applied ${newSteps.length} steps. New Version: ${lastStepVersion}`)
-            setClientVersion(lastStepVersion)
+            if (tr) {
+                view.dispatch(tr)
+                // Update our local version to the TIP of what we just received
+                // The last step's version
+                const lastStepVersion = newSteps[newSteps.length - 1].version
+                console.log(`[Collab] Applied ${newSteps.length} steps. New Version: ${lastStepVersion}`)
+                setClientVersion(lastStepVersion)
+            }
+        } catch (err) {
+            console.error('[Collab] Error receiving transaction:', err)
         }
     }, [editor, newSteps])
 
     // Send Steps Loop
     useEffect(() => {
-        if (!editor || clientVersion < 0) return
+        if (!editor || !pageId || clientVersion < 0) return
 
         const handleUpdate = () => {
             const state = editor.state
+
+            // Safety check: Ensure collab plugin is installed
+            // sendableSteps returns undefined if the collab plugin isn't present
+            const collabPluginKey = 'collab$'
+            const hasCollabPlugin = state.plugins.some(p => (p as any).key?.startsWith?.(collabPluginKey))
+            if (!hasCollabPlugin) {
+                // Collab plugin not installed yet, skip
+                return
+            }
+
             const sendable = sendableSteps(state)
 
             if (sendable) {

@@ -2,12 +2,42 @@
 import { v } from "convex/values"
 import { mutation, query } from "./_generated/server"
 
+// Helper to check page access (similar to checkMembership in pages.ts)
+async function checkPageAccess(ctx: { db: any; auth: any }, pageId: any) {
+    const identity = await ctx.auth.getUserIdentity()
+    if (!identity) {
+        return null
+    }
+
+    const page = await ctx.db.get(pageId)
+    if (!page) {
+        return null
+    }
+
+    const membership = await ctx.db
+        .query("workspaceMembers")
+        .withIndex("by_workspace_user", (q: any) =>
+            q.eq("workspaceId", page.workspaceId).eq("userId", identity.subject)
+        )
+        .first()
+
+    return membership
+        ? { userId: identity.subject, role: membership.role, page }
+        : null
+}
+
 export const getSteps = query({
     args: {
         pageId: v.id("pages"),
         version: v.number(),
     },
     handler: async (ctx, args) => {
+        // Check access
+        const access = await checkPageAccess(ctx, args.pageId)
+        if (!access) {
+            return []
+        }
+
         return await ctx.db
             .query("steps")
             .withIndex("by_page_version", (q) =>
@@ -25,8 +55,16 @@ export const sendSteps = mutation({
         version: v.number(), // The version the client *thinks* they are appending to
     },
     handler: async (ctx, args) => {
-        const page = await ctx.db.get(args.pageId)
-        if (!page) throw new Error("Page not found")
+        // Check access - must be editor or owner
+        const access = await checkPageAccess(ctx, args.pageId)
+        if (!access) {
+            throw new Error("Not authorized")
+        }
+        if (access.role === "viewer") {
+            throw new Error("Viewers cannot edit")
+        }
+
+        const page = access.page
 
         // Current version of the document
         const currentVersion = page.latestVersion || 0
@@ -40,9 +78,6 @@ export const sendSteps = mutation({
                 version: currentVersion
             }
         }
-
-        // Identify
-        const userId = (await ctx.auth.getUserIdentity())?.subject || "anonymous"
 
         // Append steps
         let newVersion = currentVersion
@@ -59,7 +94,7 @@ export const sendSteps = mutation({
         // Update page version
         await ctx.db.patch(args.pageId, {
             latestVersion: newVersion,
-            updatedBy: userId,
+            updatedBy: access.userId,
             updatedAt: Date.now(),
         })
 
@@ -70,8 +105,13 @@ export const sendSteps = mutation({
 export const getCollabState = query({
     args: { pageId: v.id("pages") },
     handler: async (ctx, args) => {
-        const page = await ctx.db.get(args.pageId)
-        if (!page) throw new Error("Page not found")
+        // Check access
+        const access = await checkPageAccess(ctx, args.pageId)
+        if (!access) {
+            throw new Error("Not authorized")
+        }
+
+        const page = access.page
         return {
             version: page.latestVersion || 0,
             snapshotVersion: page.snapshotVersion || 0,
@@ -86,9 +126,16 @@ export const saveSnapshot = mutation({
         version: v.number(), // The version this content represents
     },
     handler: async (ctx, args) => {
-        // Only update if the version is newer than current snapshot
-        const page = await ctx.db.get(args.pageId)
-        if (!page) throw new Error("Page not found")
+        // Check access - must be editor or owner
+        const access = await checkPageAccess(ctx, args.pageId)
+        if (!access) {
+            throw new Error("Not authorized")
+        }
+        if (access.role === "viewer") {
+            throw new Error("Viewers cannot edit")
+        }
+
+        const page = access.page
 
         // We only update if the snapshot is moving forward
         const currentSnapshot = page.snapshotVersion || 0
@@ -96,6 +143,8 @@ export const saveSnapshot = mutation({
             await ctx.db.patch(args.pageId, {
                 content: args.content,
                 snapshotVersion: args.version,
+                updatedBy: access.userId,
+                updatedAt: Date.now(),
                 // We can optionally clear old steps here to save space!
                 // But let's keep them for now for safety.
             })
