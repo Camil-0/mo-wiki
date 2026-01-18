@@ -1,143 +1,144 @@
 
-import { useEffect, useState, useRef, useMemo } from "react"
+import { useEffect, useState, useRef, useCallback } from "react"
 import { useQuery, useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { Id } from "@/convex/_generated/dataModel"
 import { Editor } from "@tiptap/react"
-import { collab, sendableSteps, receiveTransaction, getVersion } from "@tiptap/pm/collab"
+import { sendableSteps, receiveTransaction, getVersion } from "@tiptap/pm/collab"
 import { Step } from "@tiptap/pm/transform"
 
-export function useConvexCollab(editor: Editor | null, pageId: Id<"pages">, clientId: string, initialVersion: number) {
-    // Client ID is now passed in, ensuring consistency with the editor instance
+// Helper to check if collab plugin is installed
+function hasCollabPlugin(state: any): boolean {
+    const collabPluginKey = 'collab$'
+    return state.plugins.some((p: any) => p.key?.startsWith?.(collabPluginKey))
+}
 
-    // Track the current version locally to drive the query
-    // Initialize directly from the passed safe version
-    const [clientVersion, setClientVersion] = useState(initialVersion)
+export function useConvexCollab(
+    editor: Editor | null,
+    pageId: Id<"pages"> | undefined,
+    clientId: string,
+    startVersion: number
+) {
+    // Track the current synced version - start at the version the editor was initialized with
+    const [syncedVersion, setSyncedVersion] = useState<number>(-1)
+    const inFlightVersion = useRef<number | null>(null)
+    const isInitialized = useRef(false)
 
-    // 2. Poll/Subscribe for steps newer than our current version
-    // Skip if pageId is not defined or if clientVersion is negative (not ready)
-    const newSteps = useQuery(api.collab.getSteps,
-        (pageId && clientVersion >= 0) ? { pageId, version: clientVersion } : "skip"
+    // Initialize syncedVersion when editor becomes ready
+    useEffect(() => {
+        if (editor && pageId && startVersion >= 0 && !isInitialized.current) {
+            // Check if collab plugin is actually installed
+            if (hasCollabPlugin(editor.state)) {
+                console.log(`[Collab] Initialized at version ${startVersion}`)
+                setSyncedVersion(startVersion)
+                isInitialized.current = true
+            }
+        }
+    }, [editor, pageId, startVersion])
+
+    // Reset initialization when pageId changes (navigating to different page)
+    useEffect(() => {
+        isInitialized.current = false
+        setSyncedVersion(-1)
+    }, [pageId])
+
+    // Subscribe to new steps from server
+    const newSteps = useQuery(
+        api.collab.getSteps,
+        (pageId && syncedVersion >= 0) ? { pageId, version: syncedVersion } : "skip"
     )
 
-    const sendSteps = useMutation(api.collab.sendSteps)
-    const inFlightVersion = useRef<number | null>(null)
+    const sendStepsMutation = useMutation(api.collab.sendSteps)
 
-    // Sync clientVersion if initialVersion changes (e.g. on remount/key change logic)
-    useEffect(() => {
-        if (initialVersion >= 0 && clientVersion === -1) {
-            setClientVersion(initialVersion)
-        }
-    }, [initialVersion])
-
-    // Receive Steps Effect
+    // Apply incoming steps from other clients
     useEffect(() => {
         if (!editor || !newSteps || newSteps.length === 0) return
-
-        // Safety check: Ensure collab plugin is installed before receiving
-        const collabPluginKey = 'collab$'
-        const hasCollabPlugin = editor.state.plugins.some(p => (p as any).key?.startsWith?.(collabPluginKey))
-        if (!hasCollabPlugin) {
+        if (!hasCollabPlugin(editor.state)) {
             console.warn('[Collab] Cannot receive steps - collab plugin not installed')
             return
         }
 
-        // Apply steps
-        const view = editor.view
-        const state = editor.state
-
-        // We need to parse the steps from JSON
-        const pmSteps = newSteps.map(s => Step.fromJSON(editor.schema, JSON.parse(s.step)))
-        const clientIds = newSteps.map(s => s.clientId) // clientId is string/number
-
-        // Dispatch transaction
         try {
-            const tr = receiveTransaction(
-                state,
-                pmSteps,
-                clientIds
-            )
+            // Parse steps from JSON
+            const pmSteps = newSteps.map(s => Step.fromJSON(editor.schema, JSON.parse(s.step)))
+            const clientIds = newSteps.map(s => s.clientId)
 
+            // Apply via receiveTransaction
+            const tr = receiveTransaction(editor.state, pmSteps, clientIds)
             if (tr) {
-                view.dispatch(tr)
-                // Update our local version to the TIP of what we just received
-                // The last step's version
-                const lastStepVersion = newSteps[newSteps.length - 1].version
-                console.log(`[Collab] Applied ${newSteps.length} steps. New Version: ${lastStepVersion}`)
-                setClientVersion(lastStepVersion)
+                editor.view.dispatch(tr)
+                const newVersion = newSteps[newSteps.length - 1].version
+                console.log(`[Collab] Received ${newSteps.length} steps. Version: ${syncedVersion} -> ${newVersion}`)
+                setSyncedVersion(newVersion)
+
+                // Clear inFlight if we've caught up
+                if (inFlightVersion.current !== null && newVersion >= inFlightVersion.current) {
+                    inFlightVersion.current = null
+                }
             }
         } catch (err) {
-            console.error('[Collab] Error receiving transaction:', err)
+            console.error('[Collab] Error applying received steps:', err)
         }
-    }, [editor, newSteps])
+    }, [editor, newSteps, syncedVersion])
 
-    // Send Steps Loop
+    // Send local changes to server
+    const sendLocalSteps = useCallback(() => {
+        if (!editor || !pageId || syncedVersion < 0) return
+        if (!hasCollabPlugin(editor.state)) return
+
+        const sendable = sendableSteps(editor.state)
+        if (!sendable) return
+
+        const { version, steps } = sendable
+
+        // Don't send if we already have this version in flight
+        if (inFlightVersion.current === version) return
+
+        inFlightVersion.current = version
+
+        sendStepsMutation({
+            pageId,
+            clientId: String(clientId),
+            steps: steps.map(s => JSON.stringify(s.toJSON())),
+            version: version
+        }).then((result: any) => {
+            if (result?.success === false) {
+                if (result.code === "version_mismatch") {
+                    console.warn(`[Collab] Version mismatch: client=${version}, server=${result.version}`)
+                    // The subscription will bring us the missing steps
+                } else {
+                    console.error("[Collab] Server rejected steps:", result)
+                }
+                inFlightVersion.current = null
+            }
+            // On success, don't clear inFlight - wait for subscription to confirm
+        }).catch(err => {
+            console.error("[Collab] Network error:", err)
+            inFlightVersion.current = null
+        })
+    }, [editor, pageId, syncedVersion, clientId, sendStepsMutation])
+
+    // Listen for editor updates to send steps
     useEffect(() => {
-        if (!editor || !pageId || clientVersion < 0) return
+        if (!editor || syncedVersion < 0) return
 
         const handleUpdate = () => {
-            const state = editor.state
-
-            // Safety check: Ensure collab plugin is installed
-            // sendableSteps returns undefined if the collab plugin isn't present
-            const collabPluginKey = 'collab$'
-            const hasCollabPlugin = state.plugins.some(p => (p as any).key?.startsWith?.(collabPluginKey))
-            if (!hasCollabPlugin) {
-                // Collab plugin not installed yet, skip
-                return
-            }
-
-            const sendable = sendableSteps(state)
-
-            if (sendable) {
-                const { version, steps } = sendable
-
-                // Optimize: If we have an in-flight request for this version, wait.
-                // This prevents "Version mismatch" errors from rapid-fire typing.
-                if (version === inFlightVersion.current) {
-                    return
-                }
-
-                inFlightVersion.current = version
-
-                // Send to Convex
-                sendSteps({
-                    pageId,
-                    clientId: String(clientId),
-                    steps: steps.map(s => JSON.stringify(s.toJSON())),
-                    version: version
-                }).then((result: any) => {
-                    // Check for logic failure
-                    if (result && result.success === false) {
-                        if (result.code === "version_mismatch") {
-                            console.warn(`[Collab] Mismatch (Client: ${version} vs Server: ${result.version}). Waiting for sync...`)
-                            // We don't clear inFlightVersion here; we wait for the sync to update our version
-                            // which will naturally change the 'sendable.version' in next update
-                        } else {
-                            console.error("[Collab] Server rejected steps:", result)
-                            inFlightVersion.current = null // Allow retry
-                        }
-                    }
-                    // Success: We DO NOT clear inFlightVersion.
-                    // We wait for the 'newSteps' query to return our own steps,
-                    // which triggers receiveTransaction, which bumps 'sendable.version'.
-                }).catch(err => {
-                    console.error("[Collab] Network or System Error:", err)
-                    inFlightVersion.current = null // Allow retry on network error
-                })
-            }
+            // Small delay to batch rapid changes
+            setTimeout(sendLocalSteps, 50)
         }
 
         editor.on('update', handleUpdate)
-        // Also fire once immediately in case we have pending steps
-        handleUpdate()
+
+        // Also try to send any pending steps immediately
+        sendLocalSteps()
 
         return () => {
             editor.off('update', handleUpdate)
         }
-    }, [editor, clientVersion, pageId, clientId, sendSteps])
+    }, [editor, syncedVersion, sendLocalSteps])
 
     return {
-        isReady: clientVersion >= 0
+        isReady: syncedVersion >= 0,
+        version: syncedVersion
     }
 }

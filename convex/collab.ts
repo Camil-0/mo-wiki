@@ -119,6 +119,37 @@ export const getCollabState = query({
     },
 })
 
+// Get initial collab data including pending steps for initial load
+export const getInitialCollabData = query({
+    args: { pageId: v.id("pages") },
+    handler: async (ctx, args) => {
+        // Check access
+        const access = await checkPageAccess(ctx, args.pageId)
+        if (!access) {
+            throw new Error("Not authorized")
+        }
+
+        const page = access.page
+        const latestVersion = page.latestVersion || 0
+        const snapshotVersion = page.snapshotVersion || 0
+
+        // Get all steps that need to be applied after the snapshot
+        const pendingSteps = await ctx.db
+            .query("steps")
+            .withIndex("by_page_version", (q) =>
+                q.eq("pageId", args.pageId).gt("version", snapshotVersion)
+            )
+            .collect()
+
+        return {
+            latestVersion,
+            snapshotVersion,
+            pendingSteps,
+            content: page.content || ""
+        }
+    },
+})
+
 export const saveSnapshot = mutation({
     args: {
         pageId: v.id("pages"),
