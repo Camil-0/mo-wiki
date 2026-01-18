@@ -249,7 +249,24 @@ export const removeMember = mutation({
       throw new Error("Cannot remove the owner")
     }
 
+    // Get workspace info for notification
+    const workspace = await ctx.db.get(args.workspaceId)
+
     await ctx.db.delete(targetMembership._id)
+
+    // Notify the removed user
+    if (workspace) {
+      await ctx.db.insert("notifications", {
+        userId: args.userId,
+        workspaceId: args.workspaceId,
+        type: "removed_from_workspace",
+        title: "Eliminado del workspace",
+        message: `Has sido eliminado del workspace "${workspace.name}"`,
+        fromUserId: identity.subject,
+        isRead: false,
+        createdAt: Date.now(),
+      })
+    }
 
     return { success: true }
   },
@@ -349,6 +366,17 @@ export const inviteUser = mutation({
 
     let targetUserId = args.emailOrId
 
+    // Get workspace info for notifications
+    const workspace = await ctx.db.get(args.workspaceId)
+    if (!workspace) throw new Error("Workspace not found")
+
+    // Get inviter info
+    const inviterUser = await ctx.db
+      .query("users")
+      .withIndex("by_userId", (q) => q.eq("userId", identity.subject))
+      .unique()
+    const inviterName = inviterUser?.name || inviterUser?.email || "Alguien"
+
     if (isEmail) {
       // Try to find existing user by email
       const existingUser = await ctx.db
@@ -405,6 +433,18 @@ export const inviteUser = mutation({
       joinedAt: Date.now(),
     })
 
+    // Create notification for the invited user
+    await ctx.db.insert("notifications", {
+      userId: targetUserId,
+      workspaceId: args.workspaceId,
+      type: "workspace_invite",
+      title: "Invitación a workspace",
+      message: `${inviterName} te ha invitado a unirte a "${workspace.name}"`,
+      fromUserId: identity.subject,
+      isRead: false,
+      createdAt: Date.now(),
+    })
+
     return { status: "added" }
   },
 })
@@ -455,5 +495,234 @@ export const getById = query({
       icon: workspace.icon,
       slug: workspace.slug,
     }
+  },
+})
+
+// Accept workspace invitation from notification
+export const acceptInvitation = mutation({
+  args: { workspaceId: v.id("workspaces") },
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity()
+    if (!identity) throw new Error("Not authenticated")
+
+    const userId = identity.subject
+
+    // Check if already a member
+    const existingMember = await ctx.db
+      .query("workspaceMembers")
+      .withIndex("by_workspace_user", (q) =>
+        q.eq("workspaceId", args.workspaceId).eq("userId", userId)
+      )
+      .first()
+
+    if (existingMember) {
+      return { success: true, alreadyMember: true }
+    }
+
+    // Get workspace info
+    const workspace = await ctx.db.get(args.workspaceId)
+    if (!workspace) throw new Error("Workspace not found")
+
+    // Get accepting user's info
+    const acceptingUser = await ctx.db
+      .query("users")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .unique()
+    const acceptingUserName = acceptingUser?.name || acceptingUser?.email || "Un usuario"
+
+    // Add as editor
+    await ctx.db.insert("workspaceMembers", {
+      workspaceId: args.workspaceId,
+      userId,
+      role: "editor",
+      joinedAt: Date.now(),
+    })
+
+    // Notify the workspace owner that invitation was accepted
+    await ctx.db.insert("notifications", {
+      userId: workspace.ownerId,
+      workspaceId: args.workspaceId,
+      type: "invite_accepted",
+      title: "Invitación aceptada",
+      message: `${acceptingUserName} ha aceptado tu invitación a "${workspace.name}"`,
+      fromUserId: userId,
+      isRead: false,
+      createdAt: Date.now(),
+    })
+
+    return { success: true, slug: workspace.slug }
+  },
+})
+
+// Decline workspace invitation
+export const declineInvitation = mutation({
+  args: { workspaceId: v.id("workspaces") },
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity()
+    if (!identity) throw new Error("Not authenticated")
+
+    const userId = identity.subject
+
+    // Get workspace info
+    const workspace = await ctx.db.get(args.workspaceId)
+    if (!workspace) throw new Error("Workspace not found")
+
+    // Get declining user's info
+    const decliningUser = await ctx.db
+      .query("users")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .unique()
+    const decliningUserName = decliningUser?.name || decliningUser?.email || "Un usuario"
+
+    // Remove membership if exists (shouldn't, but just in case)
+    const existingMember = await ctx.db
+      .query("workspaceMembers")
+      .withIndex("by_workspace_user", (q) =>
+        q.eq("workspaceId", args.workspaceId).eq("userId", userId)
+      )
+      .first()
+
+    if (existingMember) {
+      await ctx.db.delete(existingMember._id)
+    }
+
+    // Notify the workspace owner
+    await ctx.db.insert("notifications", {
+      userId: workspace.ownerId,
+      workspaceId: args.workspaceId,
+      type: "invite_declined",
+      title: "Invitación rechazada",
+      message: `${decliningUserName} ha rechazado tu invitación a "${workspace.name}"`,
+      fromUserId: userId,
+      isRead: false,
+      createdAt: Date.now(),
+    })
+
+    return { success: true }
+  },
+})
+
+// Delete workspace (owner only)
+export const deleteWorkspace = mutation({
+  args: { workspaceId: v.id("workspaces") },
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity()
+    if (!identity) throw new Error("Not authenticated")
+
+    const workspace = await ctx.db.get(args.workspaceId)
+    if (!workspace) throw new Error("Workspace not found")
+
+    // Only owner can delete
+    if (workspace.ownerId !== identity.subject) {
+      throw new Error("Only the owner can delete the workspace")
+    }
+
+    // Get all members to notify them
+    const members = await ctx.db
+      .query("workspaceMembers")
+      .withIndex("by_workspace", (q) => q.eq("workspaceId", args.workspaceId))
+      .collect()
+
+    // Delete all workspace members
+    for (const member of members) {
+      // Notify non-owner members
+      if (member.userId !== identity.subject) {
+        await ctx.db.insert("notifications", {
+          userId: member.userId,
+          workspaceId: args.workspaceId,
+          type: "removed_from_workspace",
+          title: "Workspace eliminado",
+          message: `El workspace "${workspace.name}" ha sido eliminado`,
+          fromUserId: identity.subject,
+          isRead: false,
+          createdAt: Date.now(),
+        })
+      }
+      await ctx.db.delete(member._id)
+    }
+
+    // Delete all invitations
+    const invitations = await ctx.db
+      .query("invitations")
+      .withIndex("by_workspace", (q) => q.eq("workspaceId", args.workspaceId))
+      .collect()
+
+    for (const inv of invitations) {
+      await ctx.db.delete(inv._id)
+    }
+
+    // Delete all pages
+    const pages = await ctx.db
+      .query("pages")
+      .withIndex("by_workspace", (q) => q.eq("workspaceId", args.workspaceId).eq("isArchived", false))
+      .collect()
+
+    const archivedPages = await ctx.db
+      .query("pages")
+      .withIndex("by_workspace", (q) => q.eq("workspaceId", args.workspaceId).eq("isArchived", true))
+      .collect()
+
+    for (const page of [...pages, ...archivedPages]) {
+      await ctx.db.delete(page._id)
+    }
+
+    // Delete all scrum boards and related data
+    const boards = await ctx.db
+      .query("scrumBoards")
+      .withIndex("by_workspace", (q) => q.eq("workspaceId", args.workspaceId))
+      .collect()
+
+    for (const board of boards) {
+      // Delete stages
+      const stages = await ctx.db
+        .query("scrumStages")
+        .withIndex("by_board", (q) => q.eq("boardId", board._id))
+        .collect()
+      for (const stage of stages) {
+        await ctx.db.delete(stage._id)
+      }
+
+      // Delete cards and subtasks
+      const cards = await ctx.db
+        .query("scrumCards")
+        .withIndex("by_board", (q) => q.eq("boardId", board._id))
+        .collect()
+      for (const card of cards) {
+        const subtasks = await ctx.db
+          .query("scrumSubtasks")
+          .withIndex("by_card", (q) => q.eq("cardId", card._id))
+          .collect()
+        for (const subtask of subtasks) {
+          await ctx.db.delete(subtask._id)
+        }
+        await ctx.db.delete(card._id)
+      }
+
+      // Delete tags
+      const tags = await ctx.db
+        .query("scrumTags")
+        .withIndex("by_board", (q) => q.eq("boardId", board._id))
+        .collect()
+      for (const tag of tags) {
+        await ctx.db.delete(tag._id)
+      }
+
+      await ctx.db.delete(board._id)
+    }
+
+    // Delete notifications for this workspace
+    const notifications = await ctx.db
+      .query("notifications")
+      .filter((q) => q.eq(q.field("workspaceId"), args.workspaceId))
+      .collect()
+
+    for (const notif of notifications) {
+      await ctx.db.delete(notif._id)
+    }
+
+    // Finally delete the workspace itself
+    await ctx.db.delete(args.workspaceId)
+
+    return { success: true }
   },
 })

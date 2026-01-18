@@ -31,7 +31,32 @@ export const getNotifications = query({
             .order("desc")
             .take(args.limit || 20)
 
-        return notifications
+        // Enrich notifications with workspace and sender info
+        const enrichedNotifications = await Promise.all(
+            notifications.map(async (notification) => {
+                // Get workspace info
+                const workspace = await ctx.db.get(notification.workspaceId)
+
+                // Get sender info if available
+                let fromUser = null
+                if (notification.fromUserId) {
+                    fromUser = await ctx.db
+                        .query("users")
+                        .withIndex("by_userId", (q) => q.eq("userId", notification.fromUserId!))
+                        .unique()
+                }
+
+                return {
+                    ...notification,
+                    workspaceName: workspace?.name,
+                    workspaceSlug: workspace?.slug,
+                    fromUserName: fromUser?.name || fromUser?.email,
+                    fromUserAvatar: fromUser?.avatar,
+                }
+            })
+        )
+
+        return enrichedNotifications
     }
 })
 
@@ -68,5 +93,21 @@ export const markAllAsRead = mutation({
         for (const notif of unread) {
             await ctx.db.patch(notif._id, { isRead: true })
         }
+    }
+})
+
+export const deleteNotification = mutation({
+    args: { notificationId: v.id("notifications") },
+    handler: async (ctx, args) => {
+        const identity = await ctx.auth.getUserIdentity()
+        if (!identity) throw new Error("Unauthorized")
+
+        const notification = await ctx.db.get(args.notificationId)
+        if (!notification) throw new Error("Notification not found")
+        if (notification.userId !== identity.subject) {
+            throw new Error("Cannot delete another user's notification")
+        }
+
+        await ctx.db.delete(args.notificationId)
     }
 })

@@ -221,7 +221,11 @@ export default defineSchema({
       v.literal("mention"),           // Tagged in a card
       v.literal("assigned"),          // Assigned to a card
       v.literal("due_soon"),          // Card due soon
-      v.literal("card_moved")         // Card moved to another stage
+      v.literal("card_moved"),        // Card moved to another stage
+      v.literal("workspace_invite"),  // Invited to workspace
+      v.literal("invite_accepted"),   // Someone accepted your invite
+      v.literal("invite_declined"),   // Someone declined your invite
+      v.literal("removed_from_workspace") // Removed from workspace
     ),
     title: v.string(),
     message: v.string(),
@@ -230,6 +234,7 @@ export default defineSchema({
     cardId: v.optional(v.id("scrumCards")),
     boardId: v.optional(v.id("scrumBoards")),
     pageId: v.optional(v.id("pages")),
+    invitationId: v.optional(v.id("invitations")),
 
     // Sender info
     fromUserId: v.optional(v.string()),

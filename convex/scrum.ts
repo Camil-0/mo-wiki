@@ -245,6 +245,16 @@ export const updateCard = mutation({
 
         await ctx.db.patch(cardId, updates)
 
+        // Get assigner's name and workspace name for better notification
+        const assignerUser = await ctx.db
+            .query("users")
+            .withIndex("by_userId", (q) => q.eq("userId", identity.subject))
+            .unique()
+        const assignerName = assignerUser?.name || assignerUser?.email || "Alguien"
+
+        const workspace = await ctx.db.get(board.workspaceId)
+        const workspaceName = workspace?.name || ""
+
         // Create notifications for newly assigned users
         for (const userId of newAssignees) {
             // Don't notify yourself
@@ -254,8 +264,8 @@ export const updateCard = mutation({
                 userId,
                 workspaceId: board.workspaceId,
                 type: "assigned",
-                title: "Te asignaron una tarea",
-                message: `Te han asignado a la tarea "${currentCard.title}"`,
+                title: "Nueva tarea asignada",
+                message: `${assignerName} te asignó la tarea "${currentCard.title}" en ${workspaceName}`,
                 cardId,
                 boardId: currentCard.boardId,
                 pageId: board.pageId,
@@ -327,7 +337,44 @@ export const createCard = mutation({
             updatedAt: Date.now()
         })
 
-        // Notification logic would go here
+        // Get board for workspace info
+        const board = await ctx.db.get(args.boardId)
+
+        // Get creator's name
+        const creatorUser = await ctx.db
+            .query("users")
+            .withIndex("by_userId", (q) => q.eq("userId", identity.subject))
+            .unique()
+        const creatorName = creatorUser?.name || creatorUser?.email || "Alguien"
+
+        // Get workspace name for the notification message
+        let workspaceName = ""
+        if (board) {
+            const workspace = await ctx.db.get(board.workspaceId)
+            workspaceName = workspace?.name || ""
+        }
+
+        // Create notifications for assigned users
+        if (board) {
+            for (const userId of args.assignees) {
+                // Don't notify yourself
+                if (userId === identity.subject) continue
+
+                await ctx.db.insert("notifications", {
+                    userId,
+                    workspaceId: board.workspaceId,
+                    type: "assigned",
+                    title: "Nueva tarea asignada",
+                    message: `${creatorName} te asignó la tarea "${args.title}" en ${workspaceName}`,
+                    cardId,
+                    boardId: args.boardId,
+                    pageId: board.pageId,
+                    fromUserId: identity.subject,
+                    isRead: false,
+                    createdAt: Date.now(),
+                })
+            }
+        }
 
         return cardId
     }
