@@ -3,7 +3,7 @@
 import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { useParams } from "next/navigation"
-import { IconUsers, IconSettings } from "@tabler/icons-react"
+import { IconUsers, IconSettings, IconUser } from "@tabler/icons-react"
 import {
   Card,
   CardHeader,
@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { MemberManager } from "@/components/workspace/member-manager"
+import { ProfileEditor } from "@/components/workspace/profile-editor"
 import {
   PageContainer,
   BackButton,
@@ -96,6 +97,24 @@ export default function SettingsPage() {
 
       {/* Members Management */}
       <MemberManager workspaceId={workspace._id} />
+
+      {/* User Profile */}
+      <Card className="mt-4 sm:mt-6">
+        <CardHeader className="px-4 pt-4 sm:px-6 sm:pt-6">
+          <div className="flex items-center gap-2">
+            <IconUser className="size-4 sm:size-5" />
+            <CardTitle className="text-base sm:text-lg">
+              Tu Perfil
+            </CardTitle>
+          </div>
+          <CardDescription>
+            Configura tu nombre y nombre de usuario para que otros puedan identificarte
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="px-4 pb-4 sm:px-6 sm:pb-6">
+          <ProfileEditor />
+        </CardContent>
+      </Card>
     </PageContainer>
   )
 }

@@ -291,6 +291,7 @@ export const getMembers = query({
         return {
           ...member,
           name: user?.name,
+          username: user?.username,
           email: user?.email,
           avatar: user?.avatar,
           isPending: false,

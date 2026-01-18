@@ -8,8 +8,10 @@
  * @module
  */
 
+import type * as notifications from "../notifications.js";
 import type * as pages from "../pages.js";
 import type * as presence from "../presence.js";
+import type * as scrum from "../scrum.js";
 import type * as search from "../search.js";
 import type * as templates from "../templates.js";
 import type * as users from "../users.js";
@@ -23,8 +25,10 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  notifications: typeof notifications;
   pages: typeof pages;
   presence: typeof presence;
+  scrum: typeof scrum;
   search: typeof search;
   templates: typeof templates;
   users: typeof users;

@@ -12,15 +12,18 @@ import { Breadcrumbs } from "@/components/page/breadcrumbs"
 import { LoadingSkeleton, PageContainer } from "@/components/shared"
 import { titleToSlug } from "@/lib/wikilink-parser"
 import { usePresence } from "@/hooks/use-presence"
+import { usePageTitle } from "@/contexts/page-title-context"
 import { toast } from "sonner"
 import { IconStar, IconPencil } from "@tabler/icons-react"
 import { Button } from "@/components/ui/button"
+import { ScrumBoard } from "@/components/scrum/scrum-board"
 
 export default function PageView() {
   const params = useParams()
   const router = useRouter()
   const workspaceSlug = params.workspaceSlug as string
   const pageSlug = params.slug as string
+  const { setPageInfo } = usePageTitle()
 
   const workspace = useQuery(api.workspaces.getBySlug, { slug: workspaceSlug })
   const page = useQuery(
@@ -30,7 +33,24 @@ export default function PageView() {
       : "skip"
   )
 
+  // Check if this page has an associated SCRUM board
+  const scrumBoard = useQuery(
+    api.scrum.getBoardByPage,
+    page ? { pageId: page._id } : "skip"
+  )
+
   const updatePage = useMutation(api.pages.update)
+
+  // Update header with page title
+  useEffect(() => {
+    if (page) {
+      const isBoard = !!scrumBoard || page.type === "board"
+      setPageInfo(page.title, page.icon, isBoard ? "board" : "page")
+    }
+    return () => {
+      setPageInfo("", undefined, "page")
+    }
+  }, [page?.title, page?.icon, page?.type, scrumBoard, setPageInfo])
 
   // Real-time presence tracking
   const { viewers } = usePresence({
@@ -142,6 +162,15 @@ export default function PageView() {
 
   if (page === null) {
     return null
+  }
+
+  // If this page has a SCRUM board, render the board instead of the editor
+  if (scrumBoard) {
+    return (
+      <div className="flex h-full flex-col overflow-hidden">
+        <ScrumBoard boardId={scrumBoard._id} />
+      </div>
+    )
   }
 
   // Parse content (stored as JSON string)

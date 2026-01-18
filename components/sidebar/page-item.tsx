@@ -9,6 +9,7 @@ import {
     IconDotsVertical,
     IconTrash,
     IconCopy,
+    IconLayoutKanban,
 } from "@tabler/icons-react"
 import { cn } from "@/lib/utils"
 import { Doc, Id } from "@/convex/_generated/dataModel"
@@ -152,6 +153,8 @@ export function PageItem({
                     >
                         {page.icon ? (
                             <span className="shrink-0 text-base leading-none">{page.icon}</span>
+                        ) : page.type === "board" ? (
+                            <IconLayoutKanban className="size-4 shrink-0 text-primary" />
                         ) : (
                             <IconFileText className="size-4 shrink-0 opacity-70" />
                         )}

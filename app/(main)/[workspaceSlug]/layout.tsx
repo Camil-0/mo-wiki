@@ -62,12 +62,12 @@ export default function WorkspaceLayout({
   }
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full overflow-hidden">
       {/* Mobile menu button */}
       <Button
         variant="ghost"
         size="icon"
-        className="fixed left-4 top-[4.25rem] z-40 lg:hidden"
+        className="fixed left-4 top-[1rem] z-40 lg:hidden"
         onClick={() => setShowMobileSidebar(true)}
       >
         <IconMenu2 className="size-5" />
@@ -81,12 +81,12 @@ export default function WorkspaceLayout({
         />
       )}
 
-      {/* Sidebar */}
+      {/* Sidebar - height matches content area */}
       <aside
         className={cn(
           "fixed inset-y-0 left-0 z-50 w-64 transform border-r bg-card transition-transform duration-200 ease-in-out lg:relative lg:translate-x-0 lg:z-0",
-          "lg:inset-y-0 h-full",
-          showMobileSidebar ? "translate-x-0 top-0" : "-translate-x-full lg:translate-x-0"
+          "lg:h-full h-full top-0",
+          showMobileSidebar ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         )}
       >
         {/* Mobile close button */}
@@ -106,8 +106,8 @@ export default function WorkspaceLayout({
         />
       </aside>
 
-      {/* Main content */}
-      <main className="relative flex-1 overflow-y-auto scrollbar-none">
+      {/* Main content - fill remaining space, allow scroll */}
+      <main className="flex-1 overflow-auto flex flex-col">
         {children}
       </main>
 

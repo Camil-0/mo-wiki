@@ -9,7 +9,7 @@ import { LoadingSkeleton } from "@/components/shared"
 import { toast } from "sonner"
 import { useRouter, useParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
-import { IconX, IconFolderPlus } from "@tabler/icons-react"
+import { IconX, IconFolderPlus, IconTrash } from "@tabler/icons-react"
 
 interface PageTreeProps {
     workspaceId: Id<"workspaces">
@@ -208,34 +208,55 @@ export function PageTree({
 
     return (
         <div className="group/tree flex flex-col gap-0.5 w-[240px] max-w-full overflow-hidden shrink-0">
-            {/* Selection action bar */}
+            {/* Selection action bar - sticky */}
             {level === 0 && selectedPages.length > 0 && (
-                <div className="mx-2 mb-2 p-2 bg-primary/10 border border-primary/20 rounded-lg flex items-center justify-between">
-                    <span className="text-sm font-medium">
-                        {selectedPages.length} seleccionadas
+                <div className="sticky top-0 z-10 mx-1 mb-2 p-1.5 bg-primary/10 border border-primary/20 rounded-lg flex items-center justify-between backdrop-blur-sm">
+                    <span className="text-xs font-medium pl-1">
+                        {selectedPages.length}
                     </span>
-                    <div className="flex gap-1">
+                    <div className="flex gap-0.5">
                         {selectedPages.length >= 2 && (
                             <Button
-                                size="sm"
-                                variant="default"
+                                size="icon"
+                                variant="ghost"
                                 onClick={handleNestSelected}
-                                className="h-7 text-xs"
+                                className="h-6 w-6"
+                                title="Anidar páginas"
                             >
-                                <IconFolderPlus className="size-3 mr-1" />
-                                Anidar
+                                <IconFolderPlus className="size-3.5" />
                             </Button>
                         )}
                         <Button
-                            size="sm"
+                            size="icon"
+                            variant="ghost"
+                            onClick={async () => {
+                                try {
+                                    await Promise.all(
+                                        selectedPages.map(id => archive({ pageId: id }))
+                                    )
+                                    toast.success(`${selectedPages.length} páginas archivadas`)
+                                    setSelectedPages([])
+                                    setLastClickedPage(null)
+                                } catch (error) {
+                                    toast.error("Error al archivar")
+                                }
+                            }}
+                            className="h-6 w-6 text-destructive hover:text-destructive hover:bg-destructive/10"
+                            title="Archivar seleccionadas"
+                        >
+                            <IconTrash className="size-3.5" />
+                        </Button>
+                        <Button
+                            size="icon"
                             variant="ghost"
                             onClick={() => {
                                 setSelectedPages([])
                                 setLastClickedPage(null)
                             }}
-                            className="h-7 w-7 p-0"
+                            className="h-6 w-6"
+                            title="Cancelar selección"
                         >
-                            <IconX className="size-3" />
+                            <IconX className="size-3.5" />
                         </Button>
                     </div>
                 </div>

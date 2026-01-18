@@ -208,30 +208,49 @@ body {
   text-decoration: underline;
 }
 
-/* Minimalist Sidebar Scrollbar */
+/* Global Minimalist Scrollbar - applies to all scrollable elements */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--muted-foreground) / 0.3) transparent;
+}
+
+/* Webkit Scrollbar Styling */
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 4px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: hsl(var(--muted-foreground) / 0.2);
+  border-radius: 10px;
+  transition: background 0.2s ease;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--muted-foreground) / 0.4);
+}
+
+/* Corner handling */
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Specific Sidebar Scroll - smoother interactions */
 .sidebar-scroll {
   scrollbar-width: thin;
-  scrollbar-color: hsl(var(--muted-foreground) / 0.2) transparent;
 }
 
 .sidebar-scroll::-webkit-scrollbar {
   width: 4px;
+  /* Thinner for sidebars */
 }
 
-.sidebar-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.sidebar-scroll::-webkit-scrollbar-thumb {
-  background: hsl(var(--muted-foreground) / 0.15);
-  border-radius: 2px;
-}
-
-.sidebar-scroll::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--muted-foreground) / 0.3);
-}
-
-/* Hide scrollbar completely */
+/* Hide scrollbar completely utility */
 .scrollbar-none {
   scrollbar-width: none;
   -ms-overflow-style: none;

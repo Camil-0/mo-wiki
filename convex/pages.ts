@@ -380,11 +380,51 @@ export const duplicate = mutation({
       parentId: sourcePage.parentId,
       tags: sourcePage.tags,
       isArchived: false,
+      type: sourcePage.type, // Copy the type field (page or board)
       createdBy: member.userId,
       updatedBy: member.userId,
       createdAt: now,
       updatedAt: now,
     })
+
+    // If this is a board type, also duplicate the scrum board
+    if (sourcePage.type === "board") {
+      // Find the source board
+      const sourceBoard = await ctx.db
+        .query("scrumBoards")
+        .withIndex("by_page", (q: any) => q.eq("pageId", args.pageId))
+        .first()
+
+      if (sourceBoard) {
+        // Create new board
+        const newBoardId = await ctx.db.insert("scrumBoards", {
+          workspaceId: sourcePage.workspaceId,
+          pageId: newPageId,
+          name: newTitle,
+          description: sourceBoard.description,
+          createdBy: member.userId,
+          createdAt: now,
+          updatedAt: now,
+        })
+
+        // Duplicate the stages
+        const sourceStages = await ctx.db
+          .query("scrumStages")
+          .withIndex("by_board_order", (q: any) => q.eq("boardId", sourceBoard._id))
+          .collect()
+
+        for (const stage of sourceStages) {
+          await ctx.db.insert("scrumStages", {
+            boardId: newBoardId,
+            name: stage.name,
+            color: stage.color,
+            order: stage.order,
+            createdAt: now,
+          })
+        }
+        // Note: We don't duplicate cards - template starts fresh
+      }
+    }
 
     // Sync wikilinks if content exists
     if (sourcePage.content) {
