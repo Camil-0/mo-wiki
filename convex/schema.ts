@@ -58,6 +58,8 @@ export default defineSchema({
     slug: v.string(),
     icon: v.optional(v.string()),
     coverImage: v.optional(v.string()),
+    latestVersion: v.optional(v.number()), // The absolute latest version (head)
+    snapshotVersion: v.optional(v.number()), // The version of the 'content' field
     parentId: v.optional(v.id("pages")),
     tags: v.array(v.string()),
     isArchived: v.boolean(),
@@ -235,4 +237,13 @@ export default defineSchema({
   })
     .index("by_user", ["userId"])
     .index("by_user_unread", ["userId", "isRead"]),
+
+  // ProseMirror Steps for Collaborative Editing
+  steps: defineTable({
+    pageId: v.id("pages"),
+    clientId: v.string(),     // Client session ID
+    step: v.string(),         // JSON stringified step
+    version: v.number(),      // The version THIS step produces (or starts from? typically version X makes doc X+1)
+  })
+    .index("by_page_version", ["pageId", "version"]), // To get steps > X
 })

@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as collab from "../collab.js";
 import type * as notifications from "../notifications.js";
 import type * as pages from "../pages.js";
 import type * as presence from "../presence.js";
@@ -25,6 +26,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  collab: typeof collab;
   notifications: typeof notifications;
   pages: typeof pages;
   presence: typeof presence;

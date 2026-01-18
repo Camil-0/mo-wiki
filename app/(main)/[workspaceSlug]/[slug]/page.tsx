@@ -77,59 +77,18 @@ export default function PageView() {
     }, 3000)
   }, [])
 
+  /* 
+   * External update detection is disabled in favor of real-time collaboration.
+   * content updates are handled by the TiptapEditor's internal collaboration hook.
+   */
+  /*
   // Detect external content changes (from other users)
   useEffect(() => {
     if (!page) return
-
     const currentContent = page.content
-
-    // Skip first load
-    if (lastKnownContent.current === null) {
-      lastKnownContent.current = currentContent
-      return
-    }
-
-    // If content changed and we didn't cause it
-    if (currentContent !== lastKnownContent.current) {
-      lastKnownContent.current = currentContent
-
-      // If user is not actively editing, apply changes automatically
-      if (!isUserEditing.current && editorRef.current) {
-        try {
-          const newContent = currentContent ? JSON.parse(currentContent) : ""
-          editorRef.current.setContent(newContent)
-          toast.success("Contenido sincronizado", {
-            description: "La página fue actualizada por otro usuario",
-            duration: 3000,
-          })
-        } catch {
-          editorRef.current.setContent(currentContent || "")
-        }
-        setExternalUpdate(false)
-      } else {
-        // User is editing, show warning but don't overwrite their changes
-        setExternalUpdate(true)
-        toast.info("Cambios detectados", {
-          description: "Hay nuevos cambios. Se aplicarán cuando termines de editar.",
-          action: {
-            label: "Aplicar ahora",
-            onClick: () => {
-              if (editorRef.current) {
-                try {
-                  const newContent = currentContent ? JSON.parse(currentContent) : ""
-                  editorRef.current.setContent(newContent)
-                } catch {
-                  editorRef.current.setContent(currentContent || "")
-                }
-              }
-              setExternalUpdate(false)
-            },
-          },
-          duration: 10000,
-        })
-      }
-    }
+    // ... logic removed ...
   }, [page?.content, page?.updatedBy])
+  */
 
   // Handle page not found
   useEffect(() => {
@@ -143,7 +102,9 @@ export default function PageView() {
     // Update our known content before saving
     lastKnownContent.current = content
     setExternalUpdate(false)
-    await updatePage({ pageId: page._id, content })
+    // await updatePage({ pageId: page._id, content })
+    // REALTIME COLLAB FIX: Content updates are handled by useConvexCollab steps.
+    // Direct updates here would overwrite server state and cause version mismatches.
   }, [page, updatePage])
 
   const handleWikiLinkClick = useCallback(async (title: string) => {
@@ -257,7 +218,9 @@ export default function PageView() {
       />
 
       <TiptapEditor
+        key={page._id}
         workspaceId={workspace._id}
+        pageId={page._id}
         content={initialContent}
         onSave={handleSave}
         onWikiLinkClick={handleWikiLinkClick}
