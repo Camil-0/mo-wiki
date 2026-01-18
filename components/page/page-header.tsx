@@ -1,12 +1,13 @@
 "use client"
 
 import { useState, useRef, useEffect } from "react"
-import { useMutation } from "convex/react"
+import { useMutation, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { Id } from "@/convex/_generated/dataModel"
-import { IconPhoto } from "@tabler/icons-react"
+import { IconPhoto, IconStar, IconStarFilled } from "@tabler/icons-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { toast } from "sonner"
 
 const EMOJI_OPTIONS = [
   "📄", "📝", "📋", "📌", "📎",
@@ -37,6 +38,8 @@ export function PageHeader({
   const titleInputRef = useRef<HTMLInputElement>(null)
 
   const updatePage = useMutation(api.pages.update)
+  const toggleFavorite = useMutation(api.favorites.toggle)
+  const isFavorite = useQuery(api.favorites.isFavorite, { pageId })
 
   useEffect(() => {
     setEditedTitle(title)
@@ -70,6 +73,19 @@ export function PageHeader({
   const handleIconSelect = async (emoji: string) => {
     await updatePage({ pageId, icon: emoji })
     setShowEmojiPicker(false)
+  }
+
+  const handleToggleFavorite = async () => {
+    try {
+      const result = await toggleFavorite({ pageId })
+      if (result.isFavorite) {
+        toast.success("Agregado a favoritos")
+      } else {
+        toast.success("Eliminado de favoritos")
+      }
+    } catch (error) {
+      toast.error("Error al actualizar favoritos")
+    }
   }
 
   return (
@@ -148,6 +164,24 @@ export function PageHeader({
             </h1>
           )}
         </div>
+
+        {/* Favorite Button */}
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={handleToggleFavorite}
+          className={cn(
+            "shrink-0 size-10",
+            isFavorite && "text-yellow-500 hover:text-yellow-600"
+          )}
+          title={isFavorite ? "Quitar de favoritos" : "Agregar a favoritos"}
+        >
+          {isFavorite ? (
+            <IconStarFilled className="size-5" />
+          ) : (
+            <IconStar className="size-5" />
+          )}
+        </Button>
       </div>
     </div>
   )

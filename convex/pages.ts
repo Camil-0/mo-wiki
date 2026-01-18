@@ -164,6 +164,71 @@ export const listRecent = query({
   },
 })
 
+// Get recent pages modified by the current user
+export const listRecentByMe = query({
+  args: { workspaceId: v.id("workspaces"), limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity()
+    if (!identity) return []
+
+    const member = await checkMembership(ctx, args.workspaceId)
+    if (!member) return []
+
+    const allPages = await ctx.db
+      .query("pages")
+      .withIndex("by_workspace", (q) =>
+        q.eq("workspaceId", args.workspaceId).eq("isArchived", false)
+      )
+      .order("desc")
+      .collect()
+
+    // Filter by updatedBy = current user
+    const myPages = allPages.filter(page => page.updatedBy === identity.subject)
+
+    return myPages.slice(0, args.limit ?? 4)
+  },
+})
+
+// Get recent pages modified by others (not current user)
+export const listRecentByOthers = query({
+  args: { workspaceId: v.id("workspaces"), limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity()
+    if (!identity) return []
+
+    const member = await checkMembership(ctx, args.workspaceId)
+    if (!member) return []
+
+    const allPages = await ctx.db
+      .query("pages")
+      .withIndex("by_workspace", (q) =>
+        q.eq("workspaceId", args.workspaceId).eq("isArchived", false)
+      )
+      .order("desc")
+      .collect()
+
+    // Filter by updatedBy != current user
+    const otherPages = allPages.filter(page => page.updatedBy !== identity.subject)
+
+    // Enrich with user info
+    const pagesWithUserInfo = await Promise.all(
+      otherPages.slice(0, args.limit ?? 4).map(async (page) => {
+        const user = await ctx.db
+          .query("users")
+          .withIndex("by_userId", (q) => q.eq("userId", page.updatedBy))
+          .unique()
+        return {
+          ...page,
+          updatedByName: user?.name || user?.email || "Usuario",
+          updatedByAvatar: user?.avatar,
+        }
+      })
+    )
+
+    return pagesWithUserInfo
+  },
+})
+
 // Get pages by parent (for tree view)
 export const listByParent = query({
   args: {

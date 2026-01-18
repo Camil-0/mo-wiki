@@ -84,6 +84,16 @@ export default defineSchema({
       filterFields: ["workspaceId", "isArchived"],
     }),
 
+  // User favorites (per user per workspace)
+  favorites: defineTable({
+    userId: v.string(),
+    workspaceId: v.id("workspaces"),
+    pageId: v.id("pages"),
+    createdAt: v.number(),
+  })
+    .index("by_user_workspace", ["userId", "workspaceId"])
+    .index("by_user_page", ["userId", "pageId"]),
+
   // Wikilinks between pages
   links: defineTable({
     fromPageId: v.id("pages"),
