@@ -1,9 +1,9 @@
 "use client"
 
-import { useQuery, useMutation } from "convex/react"
+import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { useParams, useRouter } from "next/navigation"
-import { useEffect, useRef, useState, useCallback } from "react"
+import { useEffect, useRef, useCallback } from "react"
 import { PageHeader } from "@/components/page/page-header"
 import { TiptapEditor, TiptapEditorRef } from "@/components/editor/tiptap-editor"
 import { ShareDialog } from "@/components/workspace/share-dialog"
@@ -13,7 +13,6 @@ import { LoadingSkeleton, PageContainer } from "@/components/shared"
 import { titleToSlug } from "@/lib/wikilink-parser"
 import { usePresence } from "@/hooks/use-presence"
 import { usePageTitle } from "@/contexts/page-title-context"
-import { toast } from "sonner"
 import { IconStar, IconPencil } from "@tabler/icons-react"
 import { Button } from "@/components/ui/button"
 import { ScrumBoard } from "@/components/scrum/scrum-board"
@@ -39,8 +38,6 @@ export default function PageView() {
     page ? { pageId: page._id } : "skip"
   )
 
-  const updatePage = useMutation(api.pages.update)
-
   // Update header with page title
   useEffect(() => {
     if (page) {
@@ -50,6 +47,7 @@ export default function PageView() {
     return () => {
       setPageInfo("", undefined, "page")
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only update on specific field changes
   }, [page?.title, page?.icon, page?.type, scrumBoard, setPageInfo])
 
   // Real-time presence tracking
@@ -58,24 +56,7 @@ export default function PageView() {
     enabled: !!page,
   })
 
-  // Track last known content version to detect external changes
-  const lastKnownContent = useRef<string | null>(null)
-  const [externalUpdate, setExternalUpdate] = useState(false)
   const editorRef = useRef<TiptapEditorRef | null>(null)
-  const isUserEditing = useRef(false)
-  const editingTimeout = useRef<NodeJS.Timeout | null>(null)
-
-  // Mark user as editing when they type
-  const markAsEditing = useCallback(() => {
-    isUserEditing.current = true
-    if (editingTimeout.current) {
-      clearTimeout(editingTimeout.current)
-    }
-    // User is "done editing" after 3 seconds of inactivity
-    editingTimeout.current = setTimeout(() => {
-      isUserEditing.current = false
-    }, 3000)
-  }, [])
 
   /* 
    * External update detection is disabled in favor of real-time collaboration.
@@ -97,15 +78,12 @@ export default function PageView() {
     }
   }, [page, router, workspaceSlug])
 
-  const handleSave = useCallback(async (content: string) => {
-    if (!page) return
-    // Update our known content before saving
-    lastKnownContent.current = content
-    setExternalUpdate(false)
-    // await updatePage({ pageId: page._id, content })
-    // REALTIME COLLAB FIX: Content updates are handled by useConvexCollab steps.
-    // Direct updates here would overwrite server state and cause version mismatches.
-  }, [page, updatePage])
+  // handleSave is kept for interface compatibility but is a no-op in collab mode
+  // Content persistence is handled by the collab system (steps + snapshots)
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const handleSave = useCallback(async (_content: string) => {
+    // No-op: Real-time collab handles persistence via steps and snapshots
+  }, [])
 
   const handleWikiLinkClick = useCallback(async (title: string) => {
     if (!workspace) return
@@ -135,7 +113,7 @@ export default function PageView() {
   }
 
   // Parse content (stored as JSON string)
-  let initialContent: any = ""
+  let initialContent: string | Record<string, unknown> = ""
   try {
     initialContent = page.content ? JSON.parse(page.content) : ""
   } catch {
@@ -199,16 +177,6 @@ export default function PageView() {
         </div>
       </div>
 
-      {/* External update warning */}
-      {externalUpdate && (
-        <div className="mb-4 rounded-lg border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm">
-          <p className="font-medium text-amber-500">Cambios detectados</p>
-          <p className="text-muted-foreground">
-            Otro usuario ha modificado esta página. Tus cambios pueden sobrescribir los suyos.
-          </p>
-        </div>
-      )}
-
       <PageHeader
         pageId={page._id}
         title={page.title}
@@ -224,7 +192,6 @@ export default function PageView() {
         content={initialContent}
         onSave={handleSave}
         onWikiLinkClick={handleWikiLinkClick}
-        onTyping={markAsEditing}
         editable={canEdit}
         ref={editorRef}
       />

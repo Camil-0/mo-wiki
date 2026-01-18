@@ -14,6 +14,7 @@ import { IconCloud, IconCloudCheck, IconLoader2 } from "@tabler/icons-react"
 import { cn } from "@/lib/utils"
 import { Id } from "@/convex/_generated/dataModel"
 import { WikiLinkSuggestion } from "./wikilink-suggestion"
+import { toast } from "sonner"
 
 import { useConvexCollab } from "./use-convex-collab"
 import { collab, receiveTransaction, getVersion, sendableSteps } from "@tiptap/pm/collab"
@@ -140,7 +141,7 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
         try {
           const version = collabPluginInstalled ? getVersion(editorInstance.state) : startVersion
 
-          await saveSnapshot({
+          const result = await saveSnapshot({
             pageId,
             content: newContent,
             version
@@ -149,11 +150,20 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
           // Note: onSave callback is kept for backwards compatibility but is no-op in collab mode
           // Content is persisted via saveSnapshot, wikilinks are synced on snapshot save
 
+          if (result && 'updated' in result && !result.updated) {
+            if (result.reason === "stale_version" && (result.currentSnapshot ?? 0) > version) {
+              toast.error("Conflicto de versión. Recarga la página.")
+              setSaveStatus("error")
+              return
+            }
+          }
+
           setSaveStatus("saved")
           setTimeout(() => setSaveStatus("idle"), 1000)
         } catch (error) {
           console.error("Save failed:", error)
           setSaveStatus("error")
+          toast.error("Error al guardar")
         }
       },
       2000
@@ -168,10 +178,10 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
         } as any), // StarterKit types don't expose history option
         Placeholder.configure({ placeholder }),
-        Link.configure({
-          openOnClick: false,
-          HTMLAttributes: { class: "text-primary underline" },
-        }),
+        // Link.configure({
+        //   openOnClick: false,
+        //   HTMLAttributes: { class: "text-primary underline" },
+        // }),
         Typography,
         WikiLink.configure({
           onWikiLinkClick,
@@ -335,13 +345,22 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
               const version = hasCollabPluginInstalled ? getVersion(editor.state) : startVersion
 
               // Save snapshot (content persistence is handled by collab system)
-              await saveSnapshot({ pageId, content, version })
+              const result = await saveSnapshot({ pageId, content, version })
+
+              if (result && 'updated' in result && !result.updated) {
+                if (result.reason === "stale_version" && (result.currentSnapshot ?? 0) > version) {
+                  toast.error("Conflicto de versión. Por favor recarga la página.")
+                  setSaveStatus("error")
+                  return
+                }
+              }
 
               setSaveStatus("saved")
               setTimeout(() => setSaveStatus("idle"), 2000)
             } catch (error) {
               console.error("Save failed:", error)
               setSaveStatus("error")
+              toast.error("Error al guardar")
             }
           }
         }

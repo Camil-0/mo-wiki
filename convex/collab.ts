@@ -148,8 +148,16 @@ export const getInitialCollabData = query({
         }
 
         const page = access.page
-        const latestVersion = page.latestVersion || 0
+        let latestVersion = page.latestVersion || 0
         const snapshotVersion = page.snapshotVersion || 0
+
+        // AUTO-HEAL: If snapshot is ahead of latest version (should not happen), bump latest
+        // This fixes "Version mismatch: editor=28, expected=7" loops
+        if (snapshotVersion > latestVersion) {
+            // We can't write in a query, but we can return the corrected version so the client syncs
+            // The next mutation will update the DB. This is a read-repair strategy.
+            latestVersion = snapshotVersion
+        }
 
         // Get steps that need to be applied after the snapshot - limit to avoid too many reads
         const pendingSteps = await ctx.db
@@ -197,10 +205,10 @@ export const saveSnapshot = mutation({
                 updatedAt: Date.now(),
             })
 
-            return { success: true }
+            return { success: true, updated: true }
         }
 
-        return { success: true }
+        return { success: true, updated: false, reason: "stale_version", currentSnapshot }
     }
 })
 
