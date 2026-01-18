@@ -88,6 +88,9 @@ export const createStage = mutation({
         color: v.optional(v.string())
     },
     handler: async (ctx, args) => {
+        const identity = await ctx.auth.getUserIdentity()
+        if (!identity) throw new Error("Unauthorized")
+
         // Get last order
         const lastStage = await ctx.db
             .query("scrumStages")
@@ -113,6 +116,23 @@ export const updateStageOrder = mutation({
         stageIds: v.array(v.id("scrumStages"))
     },
     handler: async (ctx, args) => {
+        const identity = await ctx.auth.getUserIdentity()
+        if (!identity) throw new Error("Unauthorized")
+
+        // Verify board exists
+        const board = await ctx.db.get(args.boardId)
+        if (!board) throw new Error("Board not found")
+
+        // Verify all stages belong to this board
+        for (const stageId of args.stageIds) {
+            const stage = await ctx.db.get(stageId)
+            if (!stage) throw new Error(`Stage ${stageId} not found`)
+            if (stage.boardId !== args.boardId) {
+                throw new Error(`Stage ${stageId} does not belong to the specified board`)
+            }
+        }
+
+        // Now perform the reorder
         for (let i = 0; i < args.stageIds.length; i++) {
             await ctx.db.patch(args.stageIds[i], { order: i })
         }
@@ -126,6 +146,9 @@ export const updateStage = mutation({
         color: v.optional(v.string())
     },
     handler: async (ctx, args) => {
+        const identity = await ctx.auth.getUserIdentity()
+        if (!identity) throw new Error("Unauthorized")
+
         const { stageId, ...updates } = args
         const cleanUpdates: Record<string, string> = {}
         if (updates.name !== undefined) cleanUpdates.name = updates.name
@@ -137,6 +160,9 @@ export const updateStage = mutation({
 export const deleteStage = mutation({
     args: { stageId: v.id("scrumStages") },
     handler: async (ctx, args) => {
+        const identity = await ctx.auth.getUserIdentity()
+        if (!identity) throw new Error("Unauthorized")
+
         // Get all cards in this stage
         const cards = await ctx.db
             .query("scrumCards")
@@ -244,6 +270,9 @@ export const updateCard = mutation({
 export const deleteCard = mutation({
     args: { cardId: v.id("scrumCards") },
     handler: async (ctx, args) => {
+        const identity = await ctx.auth.getUserIdentity()
+        if (!identity) throw new Error("Unauthorized")
+
         // Delete related subtasks
         const subtasks = await ctx.db
             .query("scrumSubtasks")
@@ -311,15 +340,22 @@ export const moveCard = mutation({
         newOrder: v.number()
     },
     handler: async (ctx, args) => {
+        const identity = await ctx.auth.getUserIdentity()
+        if (!identity) throw new Error("Unauthorized")
+
         const card = await ctx.db.get(args.cardId)
         if (!card) throw new Error("Card not found")
 
-        // If moving to logic (simplified for now, full implementation needs to handle reordering logic carefully)
-        // For DndKit, we usually get the new ordered list.
-        // This mutation assumes we just update the card's stage and we might rely on a batch reorder for clean up.
+        // Verify new stage exists and belongs to the same board
+        const newStage = await ctx.db.get(args.newStageId)
+        if (!newStage) throw new Error("Stage not found")
+        if (newStage.boardId !== card.boardId) {
+            throw new Error("Cannot move card to a stage in a different board")
+        }
 
         await ctx.db.patch(args.cardId, {
             stageId: args.newStageId,
+            order: args.newOrder,
             updatedAt: Date.now()
         })
     }
@@ -331,6 +367,23 @@ export const reorderCards = mutation({
         cardIds: v.array(v.id("scrumCards"))
     },
     handler: async (ctx, args) => {
+        const identity = await ctx.auth.getUserIdentity()
+        if (!identity) throw new Error("Unauthorized")
+
+        // Verify stage exists
+        const stage = await ctx.db.get(args.stageId)
+        if (!stage) throw new Error("Stage not found")
+
+        // Verify all cards belong to the same board as this stage
+        for (const cardId of args.cardIds) {
+            const card = await ctx.db.get(cardId)
+            if (!card) throw new Error(`Card ${cardId} not found`)
+            if (card.boardId !== stage.boardId) {
+                throw new Error(`Card ${cardId} does not belong to the same board as the stage`)
+            }
+        }
+
+        // Now perform the reorder
         for (let i = 0; i < args.cardIds.length; i++) {
             await ctx.db.patch(args.cardIds[i], {
                 stageId: args.stageId, // Ensure all cards belong to this stage
@@ -358,6 +411,9 @@ export const createSubtask = mutation({
         title: v.string()
     },
     handler: async (ctx, args) => {
+        const identity = await ctx.auth.getUserIdentity()
+        if (!identity) throw new Error("Unauthorized")
+
         // Get last order
         const lastSubtask = await ctx.db
             .query("scrumSubtasks")
@@ -383,6 +439,9 @@ export const createSubtask = mutation({
 export const toggleSubtask = mutation({
     args: { subtaskId: v.id("scrumSubtasks") },
     handler: async (ctx, args) => {
+        const identity = await ctx.auth.getUserIdentity()
+        if (!identity) throw new Error("Unauthorized")
+
         const subtask = await ctx.db.get(args.subtaskId)
         if (!subtask) throw new Error("Subtask not found")
 
@@ -396,6 +455,9 @@ export const toggleSubtask = mutation({
 export const deleteSubtask = mutation({
     args: { subtaskId: v.id("scrumSubtasks") },
     handler: async (ctx, args) => {
+        const identity = await ctx.auth.getUserIdentity()
+        if (!identity) throw new Error("Unauthorized")
+
         const subtask = await ctx.db.get(args.subtaskId)
         if (!subtask) return
 
@@ -443,6 +505,9 @@ export const createTag = mutation({
         color: v.string()
     },
     handler: async (ctx, args) => {
+        const identity = await ctx.auth.getUserIdentity()
+        if (!identity) throw new Error("Unauthorized")
+
         return await ctx.db.insert("scrumTags", {
             boardId: args.boardId,
             name: args.name,

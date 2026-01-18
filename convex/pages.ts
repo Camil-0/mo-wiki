@@ -447,7 +447,8 @@ async function syncWikiLinks(
 ) {
   // Extract wikilinks from content
   const currentWikilinks = extractWikiLinks(content)
-  const currentTitles = new Set(currentWikilinks)
+  // Normalize to lowercase for consistent comparison
+  const currentTitlesLower = new Set(currentWikilinks.map(t => t.toLowerCase()))
 
   // Get existing links from this page
   const existingLinks = await ctx.db
@@ -458,7 +459,7 @@ async function syncWikiLinks(
   // Determine which links to remove
   // (Links that are in DB but NOT in current content)
   for (const link of existingLinks) {
-    if (!currentTitles.has(link.targetTitle.toLowerCase())) {
+    if (!currentTitlesLower.has(link.targetTitle.toLowerCase())) {
       await ctx.db.delete(link._id)
     }
   }
@@ -466,11 +467,11 @@ async function syncWikiLinks(
   // Determine which links to add
   // (Links that are in current content but NOT in DB)
   // Note: We check against existing DB links to avoid re-inserting
-  const existingTitles = new Set(existingLinks.map((l: any) => l.targetTitle.toLowerCase()))
+  const existingTitlesLower = new Set(existingLinks.map((l: any) => l.targetTitle.toLowerCase()))
 
   for (const title of currentWikilinks) {
-    // If link already exists, skip
-    if (existingTitles.has(title)) continue
+    // If link already exists, skip (case-insensitive comparison)
+    if (existingTitlesLower.has(title.toLowerCase())) continue
 
     const slug = titleToSlug(title)
 

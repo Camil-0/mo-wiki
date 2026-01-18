@@ -122,9 +122,15 @@ export function useConvexCollab(
     useEffect(() => {
         if (!editor || syncedVersion < 0) return
 
+        let pendingTimeout: ReturnType<typeof setTimeout> | null = null
+
         const handleUpdate = () => {
+            // Clear any existing pending timeout to avoid stacking
+            if (pendingTimeout) {
+                clearTimeout(pendingTimeout)
+            }
             // Small delay to batch rapid changes
-            setTimeout(sendLocalSteps, 50)
+            pendingTimeout = setTimeout(sendLocalSteps, 50)
         }
 
         editor.on('update', handleUpdate)
@@ -134,6 +140,10 @@ export function useConvexCollab(
 
         return () => {
             editor.off('update', handleUpdate)
+            // Clean up any pending timeout on unmount
+            if (pendingTimeout) {
+                clearTimeout(pendingTimeout)
+            }
         }
     }, [editor, syncedVersion, sendLocalSteps])
 

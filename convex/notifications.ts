@@ -41,6 +41,13 @@ export const markAsRead = mutation({
         const identity = await ctx.auth.getUserIdentity()
         if (!identity) throw new Error("Unauthorized")
 
+        // Verify notification belongs to current user
+        const notification = await ctx.db.get(args.notificationId)
+        if (!notification) throw new Error("Notification not found")
+        if (notification.userId !== identity.subject) {
+            throw new Error("Cannot mark another user's notification as read")
+        }
+
         await ctx.db.patch(args.notificationId, { isRead: true })
     }
 })

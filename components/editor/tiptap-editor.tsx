@@ -66,6 +66,8 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
     const [suggestionQuery, setSuggestionQuery] = useState("")
     const [suggestionPosition, setSuggestionPosition] = useState({ top: 0, left: 0 })
     const pendingStepsApplied = useRef(false)
+    // Ref to capture initial content only once (to avoid editor recreation on content updates)
+    const initialContentRef = useRef<string | null>(null)
 
     // Generate a unified Client ID for this session
     const clientId = useMemo(() => Math.floor(Math.random() * 1000000000).toString(), [])
@@ -75,6 +77,11 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
       api.collab.getInitialCollabData,
       pageId ? { pageId } : "skip"
     )
+
+    // Capture initial content only once when collab data first loads
+    if (initialCollab?.content && initialContentRef.current === null) {
+      initialContentRef.current = initialCollab.content
+    }
 
     // Determine the starting version for the collab plugin
     // We start at snapshotVersion because that's what the content represents
@@ -170,11 +177,11 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
           ? [CollabExtension.configure({ version: startVersion, clientID: clientId })]
           : [])
       ],
-      content: initialCollab?.content ? (() => {
+      content: initialContentRef.current ? (() => {
         try {
-          return JSON.parse(initialCollab.content)
+          return JSON.parse(initialContentRef.current)
         } catch {
-          return initialCollab.content
+          return initialContentRef.current
         }
       })() : content,
       editable,
@@ -189,7 +196,9 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
         debouncedSave(json, editor)
       },
       immediatelyRender: false,
-    }, [isReady, startVersion, initialCollab?.content])
+      // Only re-create editor when isReady changes (first load) or startVersion changes
+      // NOT when content changes (that's handled by step sync)
+    }, [isReady, startVersion])
 
     // Apply pending steps after editor is created
     useEffect(() => {
@@ -225,9 +234,10 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
       }
     }, [editor, initialCollab])
 
-    // Reset pending steps flag when page changes
+    // Reset pending steps flag and initial content ref when page changes
     useEffect(() => {
       pendingStepsApplied.current = false
+      initialContentRef.current = null
     }, [pageId])
 
     // Sync Hook for ongoing collaboration
@@ -259,24 +269,38 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
 
     // Handle Cmd+S
     useEffect(() => {
-      const handleKeyDown = (e: KeyboardEvent) => {
+      const handleKeyDown = async (e: KeyboardEvent) => {
         if ((e.metaKey || e.ctrlKey) && e.key === "s") {
           e.preventDefault()
-          if (editor) {
+          if (editor && pageId) {
             setSaveStatus("saving")
-            onSave(JSON.stringify(editor.getJSON()))
-              .then(() => {
-                setSaveStatus("saved")
-                setTimeout(() => setSaveStatus("idle"), 2000)
-              })
-              .catch(() => setSaveStatus("error"))
+            try {
+              const content = JSON.stringify(editor.getJSON())
+
+              // Get current version from editor collab plugin
+              const collabPluginKey = 'collab$'
+              const hasCollabPluginInstalled = editor.state.plugins.some(
+                (p: any) => p.key?.startsWith?.(collabPluginKey)
+              )
+              const version = hasCollabPluginInstalled ? getVersion(editor.state) : startVersion
+
+              // Save both snapshot and content
+              await saveSnapshot({ pageId, content, version })
+              await onSave(content)
+
+              setSaveStatus("saved")
+              setTimeout(() => setSaveStatus("idle"), 2000)
+            } catch (error) {
+              console.error("Save failed:", error)
+              setSaveStatus("error")
+            }
           }
         }
       }
 
       document.addEventListener("keydown", handleKeyDown)
       return () => document.removeEventListener("keydown", handleKeyDown)
-    }, [editor, onSave])
+    }, [editor, onSave, pageId, saveSnapshot, startVersion])
 
     const handleSuggestionSelect = useCallback((title: string) => {
       if (editor) {

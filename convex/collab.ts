@@ -43,6 +43,7 @@ export const getSteps = query({
             .withIndex("by_page_version", (q) =>
                 q.eq("pageId", args.pageId).gt("version", args.version)
             )
+            .order("asc") // Ensure steps are returned in version order
             .collect()
     },
 })
@@ -139,6 +140,7 @@ export const getInitialCollabData = query({
             .withIndex("by_page_version", (q) =>
                 q.eq("pageId", args.pageId).gt("version", snapshotVersion)
             )
+            .order("asc") // Ensure steps are returned in version order
             .collect()
 
         return {
@@ -176,9 +178,21 @@ export const saveSnapshot = mutation({
                 snapshotVersion: args.version,
                 updatedBy: access.userId,
                 updatedAt: Date.now(),
-                // We can optionally clear old steps here to save space!
-                // But let's keep them for now for safety.
             })
+
+            // Clean up old steps that are now included in the snapshot
+            // This prevents indefinite data accumulation
+            const oldSteps = await ctx.db
+                .query("steps")
+                .withIndex("by_page_version", (q) =>
+                    q.eq("pageId", args.pageId).lte("version", args.version)
+                )
+                .collect()
+
+            // Delete old steps in batches (Convex handles transactionality)
+            for (const step of oldSteps) {
+                await ctx.db.delete(step._id)
+            }
         }
     }
 })
