@@ -9,6 +9,7 @@
  */
 
 import type * as collab from "../collab.js";
+import type * as favorites from "../favorites.js";
 import type * as notifications from "../notifications.js";
 import type * as pages from "../pages.js";
 import type * as presence from "../presence.js";
@@ -27,6 +28,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   collab: typeof collab;
+  favorites: typeof favorites;
   notifications: typeof notifications;
   pages: typeof pages;
   presence: typeof presence;
