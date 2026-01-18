@@ -14,7 +14,8 @@ const VERSION_DRIFT_THRESHOLD = 50 // Trigger warning if versions drift this muc
 
 // Helper to check if collab plugin is installed
 function hasCollabPlugin(state: EditorState): boolean {
-    return state.plugins.some((p) => p.key?.startsWith?.(COLLAB_PLUGIN_KEY))
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return state.plugins.some((p: any) => p.key?.startsWith?.(COLLAB_PLUGIN_KEY))
 }
 
 // Type for sendSteps mutation result
