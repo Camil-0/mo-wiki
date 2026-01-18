@@ -10,10 +10,14 @@ import {
     IconTrash,
     IconCopy,
     IconLayoutKanban,
+    IconArrowUp,
+    IconArrowDown,
+    IconCornerDownRight,
+    IconCornerUpLeft,
+    IconGripVertical,
 } from "@tabler/icons-react"
 import { cn } from "@/lib/utils"
 import { Doc, Id } from "@/convex/_generated/dataModel"
-import { useState } from "react"
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -22,6 +26,8 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
+import { useSortable } from "@dnd-kit/sortable"
+import { CSS } from "@dnd-kit/utilities"
 
 interface PageItemProps {
     page: Doc<"pages">
@@ -34,6 +40,14 @@ interface PageItemProps {
     onArchive?: (pageId: Id<"pages">) => void
     onMove?: (pageId: Id<"pages">, targetParentId: Id<"pages"> | undefined) => void
     onDuplicate?: (pageId: Id<"pages">) => void
+    onMoveUp?: (pageId: Id<"pages">) => void
+    onMoveDown?: (pageId: Id<"pages">) => void
+    onNest?: (pageId: Id<"pages">) => void
+    onUnnest?: (pageId: Id<"pages">) => void
+    isOver?: boolean
+    isFirst?: boolean
+    isLast?: boolean
+    hasParent?: boolean
 }
 
 export function PageItem({
@@ -47,86 +61,61 @@ export function PageItem({
     onArchive,
     onMove,
     onDuplicate,
+    onMoveUp,
+    onMoveDown,
+    onNest,
+    onUnnest,
+    isOver,
+    isFirst,
+    isLast,
+    hasParent,
 }: PageItemProps) {
     const params = useParams()
     const router = useRouter()
     const active = params.slug === page.slug
-    const [isDraggingOver, setIsDraggingOver] = useState(false)
 
-    const handleDragStart = (e: React.DragEvent) => {
-        e.dataTransfer.setData("pageId", page._id)
+    const {
+        attributes,
+        listeners,
+        setNodeRef,
+        transform,
+        transition,
+        isDragging,
+    } = useSortable({
+        id: page._id,
+    })
 
-        // Create a custom drag image to prevent URL preview
-        const dragImage = document.createElement("div")
-        dragImage.style.position = "absolute"
-        dragImage.style.top = "-1000px"
-        dragImage.style.padding = "8px 12px"
-        dragImage.style.backgroundColor = "var(--accent)"
-        dragImage.style.color = "var(--accent-foreground)"
-        dragImage.style.borderRadius = "6px"
-        dragImage.style.fontSize = "14px"
-        dragImage.style.fontWeight = "500"
-        dragImage.style.display = "flex"
-        dragImage.style.alignItems = "center"
-        dragImage.style.gap = "8px"
-        dragImage.style.boxShadow = "0 4px 6px -1px rgb(0 0 0 / 0.1)"
-
-        const icon = document.createElement("span")
-        icon.textContent = page.icon || "📄"
-        icon.style.fontSize = "16px"
-
-        const title = document.createElement("span")
-        title.textContent = page.title
-
-        dragImage.appendChild(icon)
-        dragImage.appendChild(title)
-        document.body.appendChild(dragImage)
-
-        e.dataTransfer.setDragImage(dragImage, 0, 0)
-
-        // Clean up after drag starts
-        setTimeout(() => {
-            document.body.removeChild(dragImage)
-        }, 0)
-    }
-
-    const handleDragOver = (e: React.DragEvent) => {
-        e.preventDefault()
-        e.stopPropagation()
-        setIsDraggingOver(true)
-    }
-
-    const handleDragLeave = () => {
-        setIsDraggingOver(false)
-    }
-
-    const handleDrop = (e: React.DragEvent) => {
-        e.preventDefault()
-        e.stopPropagation()
-        setIsDraggingOver(false)
-
-        const draggedId = e.dataTransfer.getData("pageId") as Id<"pages">
-        if (draggedId && draggedId !== page._id) {
-            onMove?.(draggedId, page._id)
-        }
+    const style = {
+        transform: CSS.Transform.toString(transform),
+        transition,
+        opacity: isDragging ? 0.5 : 1,
     }
 
     return (
-        <div className="space-y-1">
+        <div ref={setNodeRef} style={style} className="space-y-0.5">
             <div
-                draggable
-                onDragStart={handleDragStart}
-                onDragOver={handleDragOver}
-                onDragLeave={handleDragLeave}
-                onDrop={handleDrop}
-                style={{ paddingLeft: `${level * 12 + 12}px` }}
+                style={{ paddingLeft: `${level * 12 + 4}px` }}
                 className={cn(
-                    "group relative flex items-center rounded-md py-1.5 px-3 text-sm font-medium transition-all w-[240px] max-w-full overflow-hidden shrink-0",
+                    "group relative flex items-center rounded-md py-1.5 px-1 text-sm font-medium transition-all duration-200 w-[240px] max-w-full overflow-hidden shrink-0",
                     active ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground hover:bg-accent/50",
-                    isDraggingOver && "bg-primary/10 border-2 border-dashed border-primary"
+                    isOver && "bg-primary/10 ring-2 ring-primary ring-dashed",
+                    isDragging && "shadow-lg z-50"
                 )}
             >
-                <div className="flex flex-1 items-center min-w-0 gap-2 overflow-hidden shrink-0">
+                {/* Drag handle */}
+                <button
+                    {...attributes}
+                    {...listeners}
+                    className={cn(
+                        "shrink-0 p-0.5 rounded-sm cursor-grab active:cursor-grabbing transition-opacity",
+                        "opacity-0 group-hover:opacity-60 hover:!opacity-100 hover:bg-muted"
+                    )}
+                    onClick={(e) => e.stopPropagation()}
+                >
+                    <IconGripVertical className="size-3.5 text-muted-foreground" />
+                </button>
+
+                <div className="flex flex-1 items-center min-w-0 gap-1.5 overflow-hidden shrink-0">
                     {hasChildren ? (
                         <button
                             onClick={(e) => {
@@ -138,7 +127,7 @@ export function PageItem({
                         >
                             <IconChevronRight
                                 className={cn(
-                                    "size-3.5 transition-transform",
+                                    "size-3.5 transition-transform duration-200",
                                     expanded && "rotate-90"
                                 )}
                             />
@@ -182,7 +171,60 @@ export function PageItem({
                                 <IconDotsVertical className="size-4 text-muted-foreground" />
                             </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-48" side="right" sideOffset={5}>
+                        <DropdownMenuContent align="end" className="w-52" side="right" sideOffset={5}>
+                            {/* Move actions */}
+                            <DropdownMenuItem
+                                onClick={(e) => {
+                                    e.preventDefault()
+                                    e.stopPropagation()
+                                    onMoveUp?.(page._id)
+                                }}
+                                disabled={isFirst}
+                            >
+                                <IconArrowUp className="mr-2 size-4" />
+                                Mover arriba
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                                onClick={(e) => {
+                                    e.preventDefault()
+                                    e.stopPropagation()
+                                    onMoveDown?.(page._id)
+                                }}
+                                disabled={isLast}
+                            >
+                                <IconArrowDown className="mr-2 size-4" />
+                                Mover abajo
+                            </DropdownMenuItem>
+
+                            <DropdownMenuSeparator />
+
+                            {/* Nesting actions */}
+                            <DropdownMenuItem
+                                onClick={(e) => {
+                                    e.preventDefault()
+                                    e.stopPropagation()
+                                    onNest?.(page._id)
+                                }}
+                                disabled={isFirst}
+                            >
+                                <IconCornerDownRight className="mr-2 size-4" />
+                                Anidar (bajo anterior)
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                                onClick={(e) => {
+                                    e.preventDefault()
+                                    e.stopPropagation()
+                                    onUnnest?.(page._id)
+                                }}
+                                disabled={!hasParent}
+                            >
+                                <IconCornerUpLeft className="mr-2 size-4" />
+                                Subir un nivel
+                            </DropdownMenuItem>
+
+                            <DropdownMenuSeparator />
+
+                            {/* Other actions */}
                             <DropdownMenuItem
                                 onClick={(e) => {
                                     e.preventDefault()
@@ -203,7 +245,9 @@ export function PageItem({
                                 <IconCopy className="mr-2 size-4" />
                                 Usar como plantilla
                             </DropdownMenuItem>
+
                             <DropdownMenuSeparator />
+
                             <DropdownMenuItem
                                 className="text-destructive focus:bg-destructive/10 focus:text-destructive"
                                 onClick={(e) => {
@@ -219,7 +263,16 @@ export function PageItem({
                     </DropdownMenu>
                 </div>
             </div>
-            {expanded && children}
+
+            {/* Children with smooth expand animation */}
+            <div
+                className={cn(
+                    "overflow-hidden transition-all duration-200 ease-in-out",
+                    expanded ? "max-h-[2000px] opacity-100" : "max-h-0 opacity-0"
+                )}
+            >
+                {expanded && children}
+            </div>
         </div>
     )
 }

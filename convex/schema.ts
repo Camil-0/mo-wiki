@@ -61,6 +61,7 @@ export default defineSchema({
     latestVersion: v.optional(v.number()), // The absolute latest version (head)
     snapshotVersion: v.optional(v.number()), // The version of the 'content' field
     parentId: v.optional(v.id("pages")),
+    order: v.optional(v.number()), // Order within siblings (same parent)
     tags: v.array(v.string()),
     isArchived: v.boolean(),
     type: v.optional(v.union(v.literal("page"), v.literal("board"))), // page type
@@ -73,6 +74,7 @@ export default defineSchema({
     .index("by_slug", ["workspaceId", "slug"])
     .index("by_parent", ["parentId", "isArchived"])
     .index("by_workspace_updated", ["workspaceId", "updatedAt"])
+    .index("by_parent_order", ["parentId", "order"])
     .searchIndex("search_content", {
       searchField: "content",
       filterFields: ["workspaceId", "isArchived"],

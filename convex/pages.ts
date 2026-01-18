@@ -1,7 +1,7 @@
 import { v } from "convex/values"
 import { query, mutation } from "./_generated/server"
 import slugify from "slugify"
-import { Id } from "./_generated/dataModel"
+import { Id, Doc } from "./_generated/dataModel"
 import { generateUniqueSlug } from "./utils"
 
 // Extract wikilinks from TipTap JSON content
@@ -198,9 +198,16 @@ export const listByParent = query({
       })
     )
 
-    return args.parentId
+    // Filter by parentId and sort by order (then by createdAt as fallback)
+    const filtered = args.parentId
       ? pagesForTree.filter(p => p.parentId === args.parentId)
       : pagesForTree.filter((p) => !p.parentId)
+
+    return filtered.sort((a, b) => {
+      const orderA = a.order ?? a.createdAt
+      const orderB = b.order ?? b.createdAt
+      return orderA - orderB
+    })
   },
 })
 
@@ -649,5 +656,290 @@ export const getBacklinks = query({
     )
 
     return backlinks.filter(Boolean)
+  },
+})
+
+// Reorder pages - moves a page to a new position among its siblings
+export const reorder = mutation({
+  args: {
+    pageId: v.id("pages"),
+    targetParentId: v.optional(v.id("pages")), // New parent (undefined = root)
+    targetIndex: v.number(), // Position among siblings
+  },
+  handler: async (ctx, args) => {
+    const page = await ctx.db.get(args.pageId)
+    if (!page) {
+      throw new Error("Page not found")
+    }
+
+    const member = await checkMembership(ctx, page.workspaceId)
+    if (!member) {
+      throw new Error("Not authorized")
+    }
+
+    if (member.role === "viewer") {
+      throw new Error("Viewers cannot reorder pages")
+    }
+
+    // Prevent moving a page into itself or its descendants
+    if (args.targetParentId) {
+      let checkId: Id<"pages"> | undefined = args.targetParentId
+      for (let i = 0; i < 100 && checkId; i++) { // Max depth of 100 to prevent infinite loops
+        if (checkId === args.pageId) {
+          throw new Error("Cannot move a page into itself or its descendants")
+        }
+        const ancestorPage: Doc<"pages"> | null = await ctx.db.get(checkId)
+        if (!ancestorPage) break
+        checkId = ancestorPage.parentId
+      }
+    }
+
+    // Get all siblings at the target location
+    const allPages = await ctx.db
+      .query("pages")
+      .withIndex("by_workspace", (q) =>
+        q.eq("workspaceId", page.workspaceId).eq("isArchived", false)
+      )
+      .collect()
+
+    const siblings = allPages
+      .filter(p => {
+        if (args.targetParentId) {
+          return p.parentId === args.targetParentId
+        }
+        return !p.parentId
+      })
+      .filter(p => p._id !== args.pageId) // Exclude the page being moved
+      .sort((a, b) => (a.order ?? a.createdAt) - (b.order ?? b.createdAt))
+
+    // Insert the page at the target index and recalculate orders
+    const newOrder: { id: Id<"pages">; order: number }[] = []
+    let orderValue = 0
+
+    for (let i = 0; i < siblings.length + 1; i++) {
+      if (i === args.targetIndex) {
+        newOrder.push({ id: args.pageId, order: orderValue })
+        orderValue += 1000
+      }
+      if (i < siblings.length) {
+        newOrder.push({ id: siblings[i]._id, order: orderValue })
+        orderValue += 1000
+      }
+    }
+
+    // If targetIndex is beyond the end, add at the end
+    if (args.targetIndex >= siblings.length) {
+      const existing = newOrder.find(o => o.id === args.pageId)
+      if (!existing) {
+        newOrder.push({ id: args.pageId, order: orderValue })
+      }
+    }
+
+    // Update all orders
+    for (const { id, order } of newOrder) {
+      const updates: Record<string, unknown> = { order }
+      if (id === args.pageId) {
+        updates.parentId = args.targetParentId
+      }
+      await ctx.db.patch(id, updates)
+    }
+
+    return { success: true }
+  },
+})
+
+// Move page up within siblings
+export const moveUp = mutation({
+  args: { pageId: v.id("pages") },
+  handler: async (ctx, args) => {
+    const page = await ctx.db.get(args.pageId)
+    if (!page) throw new Error("Page not found")
+
+    const member = await checkMembership(ctx, page.workspaceId)
+    if (!member) throw new Error("Not authorized")
+    if (member.role === "viewer") throw new Error("Viewers cannot reorder pages")
+
+    // Get siblings
+    const allPages = await ctx.db
+      .query("pages")
+      .withIndex("by_workspace", (q) =>
+        q.eq("workspaceId", page.workspaceId).eq("isArchived", false)
+      )
+      .collect()
+
+    const siblings = allPages
+      .filter(p => {
+        if (page.parentId) return p.parentId === page.parentId
+        return !p.parentId
+      })
+      .sort((a, b) => (a.order ?? a.createdAt) - (b.order ?? b.createdAt))
+
+    const currentIndex = siblings.findIndex(p => p._id === args.pageId)
+    if (currentIndex <= 0) return { success: false, message: "Already at top" }
+
+    // Swap orders with the previous sibling
+    const prevSibling = siblings[currentIndex - 1]
+    const currentOrder = page.order ?? page.createdAt
+    const prevOrder = prevSibling.order ?? prevSibling.createdAt
+
+    await ctx.db.patch(args.pageId, { order: prevOrder })
+    await ctx.db.patch(prevSibling._id, { order: currentOrder })
+
+    return { success: true }
+  },
+})
+
+// Move page down within siblings
+export const moveDown = mutation({
+  args: { pageId: v.id("pages") },
+  handler: async (ctx, args) => {
+    const page = await ctx.db.get(args.pageId)
+    if (!page) throw new Error("Page not found")
+
+    const member = await checkMembership(ctx, page.workspaceId)
+    if (!member) throw new Error("Not authorized")
+    if (member.role === "viewer") throw new Error("Viewers cannot reorder pages")
+
+    // Get siblings
+    const allPages = await ctx.db
+      .query("pages")
+      .withIndex("by_workspace", (q) =>
+        q.eq("workspaceId", page.workspaceId).eq("isArchived", false)
+      )
+      .collect()
+
+    const siblings = allPages
+      .filter(p => {
+        if (page.parentId) return p.parentId === page.parentId
+        return !p.parentId
+      })
+      .sort((a, b) => (a.order ?? a.createdAt) - (b.order ?? b.createdAt))
+
+    const currentIndex = siblings.findIndex(p => p._id === args.pageId)
+    if (currentIndex >= siblings.length - 1) return { success: false, message: "Already at bottom" }
+
+    // Swap orders with the next sibling
+    const nextSibling = siblings[currentIndex + 1]
+    const currentOrder = page.order ?? page.createdAt
+    const nextOrder = nextSibling.order ?? nextSibling.createdAt
+
+    await ctx.db.patch(args.pageId, { order: nextOrder })
+    await ctx.db.patch(nextSibling._id, { order: currentOrder })
+
+    return { success: true }
+  },
+})
+
+// Nest page under the previous sibling
+export const nestUnderPrevious = mutation({
+  args: { pageId: v.id("pages") },
+  handler: async (ctx, args) => {
+    const page = await ctx.db.get(args.pageId)
+    if (!page) throw new Error("Page not found")
+
+    const member = await checkMembership(ctx, page.workspaceId)
+    if (!member) throw new Error("Not authorized")
+    if (member.role === "viewer") throw new Error("Viewers cannot nest pages")
+
+    // Get siblings
+    const allPages = await ctx.db
+      .query("pages")
+      .withIndex("by_workspace", (q) =>
+        q.eq("workspaceId", page.workspaceId).eq("isArchived", false)
+      )
+      .collect()
+
+    const siblings = allPages
+      .filter(p => {
+        if (page.parentId) return p.parentId === page.parentId
+        return !p.parentId
+      })
+      .sort((a, b) => (a.order ?? a.createdAt) - (b.order ?? b.createdAt))
+
+    const currentIndex = siblings.findIndex(p => p._id === args.pageId)
+    if (currentIndex <= 0) return { success: false, message: "No previous sibling to nest under" }
+
+    const prevSibling = siblings[currentIndex - 1]
+
+    // Get children of the previous sibling to determine order
+    const prevSiblingChildren = allPages
+      .filter(p => p.parentId === prevSibling._id)
+      .sort((a, b) => (a.order ?? a.createdAt) - (b.order ?? b.createdAt))
+
+    const newOrder = prevSiblingChildren.length > 0
+      ? (prevSiblingChildren[prevSiblingChildren.length - 1].order ?? prevSiblingChildren[prevSiblingChildren.length - 1].createdAt) + 1000
+      : Date.now()
+
+    await ctx.db.patch(args.pageId, {
+      parentId: prevSibling._id,
+      order: newOrder,
+      updatedAt: Date.now(),
+      updatedBy: member.userId,
+    })
+
+    return { success: true, newParentId: prevSibling._id }
+  },
+})
+
+// Move page up one level (unnest)
+export const unnest = mutation({
+  args: { pageId: v.id("pages") },
+  handler: async (ctx, args) => {
+    const page = await ctx.db.get(args.pageId)
+    if (!page) throw new Error("Page not found")
+
+    const member = await checkMembership(ctx, page.workspaceId)
+    if (!member) throw new Error("Not authorized")
+    if (member.role === "viewer") throw new Error("Viewers cannot unnest pages")
+
+    if (!page.parentId) {
+      return { success: false, message: "Page is already at root level" }
+    }
+
+    const parent = await ctx.db.get(page.parentId)
+    if (!parent) throw new Error("Parent not found")
+
+    // New parent is the grandparent (or undefined if parent is at root)
+    const newParentId = parent.parentId
+
+    // Get siblings at the new level to find the position after the current parent
+    const allPages = await ctx.db
+      .query("pages")
+      .withIndex("by_workspace", (q) =>
+        q.eq("workspaceId", page.workspaceId).eq("isArchived", false)
+      )
+      .collect()
+
+    const newSiblings = allPages
+      .filter(p => {
+        if (newParentId) return p.parentId === newParentId
+        return !p.parentId
+      })
+      .sort((a, b) => (a.order ?? a.createdAt) - (b.order ?? b.createdAt))
+
+    // Find the parent's index and insert after it
+    const parentIndex = newSiblings.findIndex(p => p._id === parent._id)
+    let newOrder: number
+
+    if (parentIndex >= 0 && parentIndex < newSiblings.length - 1) {
+      // Insert between parent and next sibling
+      const parentOrder = parent.order ?? parent.createdAt
+      const nextSibling = newSiblings[parentIndex + 1]
+      const nextOrder = nextSibling.order ?? nextSibling.createdAt
+      newOrder = Math.floor((parentOrder + nextOrder) / 2)
+    } else {
+      // Insert at the end
+      const lastSibling = newSiblings[newSiblings.length - 1]
+      newOrder = (lastSibling?.order ?? lastSibling?.createdAt ?? Date.now()) + 1000
+    }
+
+    await ctx.db.patch(args.pageId, {
+      parentId: newParentId,
+      order: newOrder,
+      updatedAt: Date.now(),
+      updatedBy: member.userId,
+    })
+
+    return { success: true, newParentId }
   },
 })
