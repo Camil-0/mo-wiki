@@ -1,9 +1,22 @@
 
 import { v } from "convex/values"
-import { mutation, query } from "./_generated/server"
+import { mutation, query, QueryCtx, MutationCtx } from "./_generated/server"
+import { Id, Doc } from "./_generated/dataModel"
+
+// Maximum steps to delete per snapshot save to avoid hitting Convex read limits
+const MAX_STEPS_TO_DELETE_PER_SAVE = 500
+
+interface PageAccess {
+    userId: string
+    role: "owner" | "editor" | "viewer"
+    page: Doc<"pages">
+}
 
 // Helper to check page access (similar to checkMembership in pages.ts)
-async function checkPageAccess(ctx: { db: any; auth: any }, pageId: any) {
+async function checkPageAccess(
+    ctx: QueryCtx | MutationCtx,
+    pageId: Id<"pages">
+): Promise<PageAccess | null> {
     const identity = await ctx.auth.getUserIdentity()
     if (!identity) {
         return null
@@ -16,7 +29,7 @@ async function checkPageAccess(ctx: { db: any; auth: any }, pageId: any) {
 
     const membership = await ctx.db
         .query("workspaceMembers")
-        .withIndex("by_workspace_user", (q: any) =>
+        .withIndex("by_workspace_user", (q) =>
             q.eq("workspaceId", page.workspaceId).eq("userId", identity.subject)
         )
         .first()
@@ -181,18 +194,28 @@ export const saveSnapshot = mutation({
             })
 
             // Clean up old steps that are now included in the snapshot
-            // This prevents indefinite data accumulation
+            // Limit the number of steps deleted per call to avoid hitting Convex read limits
+            // The next snapshot save will clean up more if needed
             const oldSteps = await ctx.db
                 .query("steps")
                 .withIndex("by_page_version", (q) =>
                     q.eq("pageId", args.pageId).lte("version", args.version)
                 )
-                .collect()
+                .take(MAX_STEPS_TO_DELETE_PER_SAVE)
 
-            // Delete old steps in batches (Convex handles transactionality)
+            // Delete old steps
             for (const step of oldSteps) {
                 await ctx.db.delete(step._id)
             }
+
+            // Return info about cleanup for debugging
+            return {
+                success: true,
+                stepsDeleted: oldSteps.length,
+                moreToClean: oldSteps.length === MAX_STEPS_TO_DELETE_PER_SAVE
+            }
         }
+
+        return { success: true, stepsDeleted: 0, moreToClean: false }
     }
 })

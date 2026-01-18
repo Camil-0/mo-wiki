@@ -1,6 +1,6 @@
 "use client"
 
-import { useEditor, EditorContent, Extension } from "@tiptap/react"
+import { useEditor, EditorContent, Extension, JSONContent } from "@tiptap/react"
 import StarterKit from "@tiptap/starter-kit"
 import Placeholder from "@tiptap/extension-placeholder"
 import Link from "@tiptap/extension-link"
@@ -9,19 +9,24 @@ import { WikiLink } from "./wikilink-extension"
 import { AutoCloseBrackets } from "./auto-close-brackets"
 import { Toolbar } from "./toolbar"
 import { useDebouncedCallback } from "@/hooks/use-debounce"
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useState, useMemo, useRef } from "react"
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useState, useRef, useMemo } from "react"
 import { IconCloud, IconCloudCheck, IconLoader2 } from "@tabler/icons-react"
 import { cn } from "@/lib/utils"
 import { Id } from "@/convex/_generated/dataModel"
 import { WikiLinkSuggestion } from "./wikilink-suggestion"
 
 import { useConvexCollab } from "./use-convex-collab"
-import { collab, receiveTransaction, getVersion } from "@tiptap/pm/collab"
+import { collab, receiveTransaction, getVersion, sendableSteps } from "@tiptap/pm/collab"
 import { Step } from "@tiptap/pm/transform"
 import { useQuery, useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
+import type { Editor } from "@tiptap/react"
+import type { EditorState } from "@tiptap/pm/state"
 
 type SaveStatus = "idle" | "saving" | "saved" | "error"
+
+// Generate a random client ID for collaboration (called once at module load)
+const generateClientId = () => Math.floor(Math.random() * 1000000000).toString()
 
 // Wrap ProseMirror Collab plugin in a Tiptap Extension
 const CollabExtension = Extension.create<{ version: number; clientID: string | number }>({
@@ -31,10 +36,15 @@ const CollabExtension = Extension.create<{ version: number; clientID: string | n
   }
 })
 
+// Helper to check if collab plugin is installed
+function hasCollabPlugin(state: EditorState): boolean {
+  return state.plugins.some((p) => p.key?.startsWith?.('collab$'))
+}
+
 interface TiptapEditorProps {
   workspaceId: Id<"workspaces">
   pageId?: Id<"pages">
-  content: any
+  content: JSONContent | string
   onSave: (content: string) => Promise<void>
   onWikiLinkClick: (title: string) => void
   onTyping?: () => void
@@ -43,8 +53,8 @@ interface TiptapEditorProps {
 }
 
 export interface TiptapEditorRef {
-  setContent: (content: any) => void
-  getContent: () => any
+  setContent: (content: JSONContent | string) => void
+  getContent: () => JSONContent | null
 }
 
 export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
@@ -53,7 +63,7 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
       workspaceId,
       pageId,
       content,
-      onSave,
+      onSave: _onSave, // Kept for interface compatibility, unused in collab mode
       onWikiLinkClick,
       onTyping,
       placeholder = "Escribe algo o usa [[ para crear un wikilink...",
@@ -66,11 +76,12 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
     const [suggestionQuery, setSuggestionQuery] = useState("")
     const [suggestionPosition, setSuggestionPosition] = useState({ top: 0, left: 0 })
     const pendingStepsApplied = useRef(false)
-    // Ref to capture initial content only once (to avoid editor recreation on content updates)
-    const initialContentRef = useRef<string | null>(null)
-
-    // Generate a unified Client ID for this session
-    const clientId = useMemo(() => Math.floor(Math.random() * 1000000000).toString(), [])
+    // Track when collab is ready (pending steps applied and editor is at correct version)
+    const [collabReady, setCollabReady] = useState(false)
+    // Stable Client ID for this session - useState with lazy init ensures it's only generated once
+    const [clientId] = useState(() => generateClientId())
+    // Track captured initial content (captured once per pageId)
+    const [capturedContent, setCapturedContent] = useState<string | null>(null)
 
     // Fetch initial collab data (includes pending steps)
     const initialCollab = useQuery(
@@ -79,9 +90,12 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
     )
 
     // Capture initial content only once when collab data first loads
-    if (initialCollab?.content && initialContentRef.current === null) {
-      initialContentRef.current = initialCollab.content
-    }
+    // Using useEffect to avoid ref access during render
+    useEffect(() => {
+      if (initialCollab?.content && capturedContent === null) {
+        setCapturedContent(initialCollab.content) // eslint-disable-line react-hooks/set-state-in-effect -- Intentional: capture initial content from external query
+      }
+    }, [initialCollab?.content, capturedContent])
 
     // Determine the starting version for the collab plugin
     // We start at snapshotVersion because that's what the content represents
@@ -102,16 +116,28 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
     const saveSnapshot = useMutation(api.collab.saveSnapshot)
 
     const debouncedSave = useDebouncedCallback(
-      async (newContent: string, editorInstance: any) => {
+      async (newContent: string, editorInstance: Editor | null) => {
         if (!editorInstance || !pageId) return
+
+        // Check if collab plugin is installed
+        const collabPluginInstalled = hasCollabPlugin(editorInstance.state)
+
+        // Don't save snapshot while we have unconfirmed steps
+        // This prevents saving stale content while steps are being synced
+        if (collabPluginInstalled) {
+          const sendable = sendableSteps(editorInstance.state)
+          if (sendable && sendable.steps.length > 0) {
+            // Steps are pending, defer save until they're confirmed
+            if (process.env.NODE_ENV === 'development') {
+              console.log(`[Collab] Deferring snapshot save - ${sendable.steps.length} steps pending`)
+            }
+            return
+          }
+        }
+
         setSaveStatus("saving")
         try {
-          // Get current version from editor
-          const collabPluginKey = 'collab$'
-          const hasCollabPlugin = editorInstance.state.plugins.some(
-            (p: any) => p.key?.startsWith?.(collabPluginKey)
-          )
-          const version = hasCollabPlugin ? getVersion(editorInstance.state) : startVersion
+          const version = collabPluginInstalled ? getVersion(editorInstance.state) : startVersion
 
           await saveSnapshot({
             pageId,
@@ -119,7 +145,8 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
             version
           })
 
-          await onSave(newContent)
+          // Note: onSave callback is kept for backwards compatibility but is no-op in collab mode
+          // Content is persisted via saveSnapshot, wikilinks are synced on snapshot save
 
           setSaveStatus("saved")
           setTimeout(() => setSaveStatus("idle"), 1000)
@@ -137,7 +164,8 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
         StarterKit.configure({
           heading: { levels: [1, 2, 3] },
           history: false, // Disable for collab
-        } as any),
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        } as any), // StarterKit types don't expose history option
         Placeholder.configure({ placeholder }),
         Link.configure({
           openOnClick: false,
@@ -146,7 +174,8 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
         Typography,
         WikiLink.configure({
           onWikiLinkClick,
-          onSuggestionStart: (query, position) => {
+          // eslint-disable-next-line @typescript-eslint/no-unused-vars
+          onSuggestionStart: (query: string, _position: { top: number; left: number }) => {
             queueMicrotask(() => {
               const editorElement = document.querySelector(".ProseMirror")
               if (editorElement) {
@@ -164,7 +193,7 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
               setShowSuggestion(true)
             })
           },
-          onSuggestionUpdate: (query) => {
+          onSuggestionUpdate: (query: string) => {
             queueMicrotask(() => setSuggestionQuery(query))
           },
           onSuggestionEnd: () => {
@@ -177,11 +206,11 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
           ? [CollabExtension.configure({ version: startVersion, clientID: clientId })]
           : [])
       ],
-      content: initialContentRef.current ? (() => {
+      content: capturedContent ? (() => {
         try {
-          return JSON.parse(initialContentRef.current)
+          return JSON.parse(capturedContent)
         } catch {
-          return initialContentRef.current
+          return capturedContent
         }
       })() : content,
       editable,
@@ -203,17 +232,19 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
     // Apply pending steps after editor is created
     useEffect(() => {
       if (!editor || !initialCollab || pendingStepsApplied.current) return
-      if (initialCollab.pendingSteps.length === 0) {
-        pendingStepsApplied.current = true
-        return
-      }
 
       // Check if collab plugin is installed
-      const collabPluginKey = 'collab$'
-      const hasCollabPlugin = editor.state.plugins.some(
-        (p: any) => p.key?.startsWith?.(collabPluginKey)
-      )
-      if (!hasCollabPlugin) return
+      if (!hasCollabPlugin(editor.state)) return
+
+      // If no pending steps, we're already at the correct version
+      if (initialCollab.pendingSteps.length === 0) {
+        pendingStepsApplied.current = true
+        setCollabReady(true) // eslint-disable-line react-hooks/set-state-in-effect -- Intentional: signal collab readiness after checking external state
+        if (process.env.NODE_ENV === 'development') {
+          console.log(`[Collab] No pending steps, ready at version ${initialCollab.snapshotVersion}`)
+        }
+        return
+      }
 
       try {
         // Parse and apply pending steps
@@ -230,31 +261,36 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
           }
         }
         pendingStepsApplied.current = true
+        setCollabReady(true) // eslint-disable-line react-hooks/set-state-in-effect -- Intentional: signal collab readiness after applying pending steps
       } catch (err) {
         console.error('[Collab] Error applying pending steps:', err)
         pendingStepsApplied.current = true
+        setCollabReady(true) // eslint-disable-line react-hooks/set-state-in-effect -- Intentional: signal collab readiness even on error to avoid blocking
       }
     }, [editor, initialCollab])
 
-    // Reset pending steps flag and initial content ref when page changes
+    // Reset pending steps flag, captured content, and collabReady when page changes
     useEffect(() => {
       pendingStepsApplied.current = false
-      initialContentRef.current = null
+      setCapturedContent(null) // eslint-disable-line react-hooks/set-state-in-effect -- Intentional: reset state on page change
+      setCollabReady(false) // eslint-disable-line react-hooks/set-state-in-effect -- Intentional: reset state on page change
     }, [pageId])
 
     // Sync Hook for ongoing collaboration
+    // Only start syncing AFTER pending steps have been applied (collabReady=true)
+    // This prevents race conditions where subscription fires before editor is at correct version
     useConvexCollab(
-      isReady && editor ? editor : null,
+      collabReady && editor ? editor : null,
       pageId,
       clientId,
-      targetVersion // Start syncing from the latest version
+      targetVersion // Start syncing from the latest version (after pending steps applied)
     )
 
     // Expose methods via ref
     useImperativeHandle(
       ref,
       () => ({
-        setContent: (newContent: any) => {
+        setContent: (newContent: JSONContent | string) => {
           if (editor) {
             editor.commands.setContent(newContent)
           }
@@ -275,20 +311,30 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
         if ((e.metaKey || e.ctrlKey) && e.key === "s") {
           e.preventDefault()
           if (editor && pageId) {
+            // Get current version from editor collab plugin
+            const hasCollabPluginInstalled = hasCollabPlugin(editor.state)
+
+            // Check for pending steps
+            if (hasCollabPluginInstalled) {
+              const sendable = sendableSteps(editor.state)
+              if (sendable && sendable.steps.length > 0) {
+                // Show feedback but don't save - steps need to sync first
+                if (process.env.NODE_ENV === 'development') {
+                  console.log(`[Collab] Cannot save - ${sendable.steps.length} steps pending. Wait for sync.`)
+                }
+                setSaveStatus("saving")
+                setTimeout(() => setSaveStatus("idle"), 500)
+                return
+              }
+            }
+
             setSaveStatus("saving")
             try {
               const content = JSON.stringify(editor.getJSON())
-
-              // Get current version from editor collab plugin
-              const collabPluginKey = 'collab$'
-              const hasCollabPluginInstalled = editor.state.plugins.some(
-                (p: any) => p.key?.startsWith?.(collabPluginKey)
-              )
               const version = hasCollabPluginInstalled ? getVersion(editor.state) : startVersion
 
-              // Save both snapshot and content
+              // Save snapshot (content persistence is handled by collab system)
               await saveSnapshot({ pageId, content, version })
-              await onSave(content)
 
               setSaveStatus("saved")
               setTimeout(() => setSaveStatus("idle"), 2000)
@@ -302,7 +348,7 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
 
       document.addEventListener("keydown", handleKeyDown)
       return () => document.removeEventListener("keydown", handleKeyDown)
-    }, [editor, onSave, pageId, saveSnapshot, startVersion])
+    }, [editor, pageId, saveSnapshot, startVersion])
 
     const handleSuggestionSelect = useCallback((title: string) => {
       if (editor) {
