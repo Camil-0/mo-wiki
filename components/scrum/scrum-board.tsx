@@ -584,11 +584,21 @@ export function ScrumBoard({ boardId }: ScrumBoardProps) {
                         <div className="grid gap-2">
                             <Label htmlFor="stage-color">Color</Label>
                             <div className="flex gap-2">
-                                {["#64748b", "#3b82f6", "#22c55e", "#eab308", "#f97316", "#ef4444", "#a855f7", "#ec4899"].map((color) => (
+                                {[
+                                    { color: "#64748b", name: "Gris" },
+                                    { color: "#3b82f6", name: "Azul" },
+                                    { color: "#22c55e", name: "Verde" },
+                                    { color: "#eab308", name: "Amarillo" },
+                                    { color: "#f97316", name: "Naranja" },
+                                    { color: "#ef4444", name: "Rojo" },
+                                    { color: "#a855f7", name: "Púrpura" },
+                                    { color: "#ec4899", name: "Rosa" }
+                                ].map(({ color, name }) => (
                                     <button
                                         key={color}
                                         type="button"
                                         onClick={() => setNewStageColor(color)}
+                                        aria-label={`Seleccionar color ${name}`}
                                         className={cn(
                                             "size-8 rounded-full transition-all",
                                             newStageColor === color ? "ring-2 ring-offset-2 ring-primary" : "hover:scale-110"

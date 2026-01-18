@@ -31,16 +31,14 @@ export function getAIModel() {
     throw new Error('OPENROUTER_API_KEY no configurada en .env.local');
   }
 
-  // Debug: show current AI_MODEL value
   const envModel = process.env.AI_MODEL;
   const defaultModel = AI_MODELS['llama-70b-free'];
   const modelName = envModel || defaultModel;
 
-  console.log('🔧 AI Config Debug:', {
-    AI_MODEL_ENV: envModel,
-    DEFAULT_MODEL: defaultModel,
-    SELECTED_MODEL: modelName,
-  });
+  // Only log in development
+  if (process.env.NODE_ENV === 'development') {
+    console.log('🔧 AI Config:', { model: modelName });
+  }
 
   return openrouter.chat(modelName);
 }

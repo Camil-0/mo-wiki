@@ -225,7 +225,9 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
         const tr = receiveTransaction(editor.state, pmSteps, clientIds)
         if (tr) {
           editor.view.dispatch(tr)
-          console.log(`[Collab] Applied ${pmSteps.length} pending steps on load. Version: ${initialCollab.latestVersion}`)
+          if (process.env.NODE_ENV === 'development') {
+            console.log(`[Collab] Applied ${pmSteps.length} pending steps on load. Version: ${initialCollab.latestVersion}`)
+          }
         }
         pendingStepsApplied.current = true
       } catch (err) {

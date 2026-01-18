@@ -1,41 +1,41 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 
-export function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T) => void] {
-    // Use state to store the value
-    // We initialize with a function to only read from localStorage once
+export function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T | ((prev: T) => T)) => void] {
+    // Initialize with a function to avoid hydration mismatch
+    // On first render (SSR), use initialValue
+    // On client, read from localStorage
     const [storedValue, setStoredValue] = useState<T>(initialValue)
+    const [isHydrated, setIsHydrated] = useState(false)
 
+    // Hydrate from localStorage after mount
     useEffect(() => {
         try {
-            if (typeof window !== "undefined") {
-                const item = window.localStorage.getItem(key)
-                if (item) {
-                    setStoredValue(JSON.parse(item))
-                }
+            const item = window.localStorage.getItem(key)
+            if (item) {
+                setStoredValue(JSON.parse(item))
             }
         } catch (error) {
-            console.error(error)
+            console.error(`Error reading localStorage key "${key}":`, error)
         }
+        setIsHydrated(true)
     }, [key])
 
-    // Return a wrapped version of useState's setter function that
-    // persists the new value to localStorage.
-    const setValue = (value: T) => {
+    // Persist to localStorage when value changes (after hydration)
+    const setValue = useCallback((value: T | ((prev: T) => T)) => {
         try {
-            // Allow value to be a function so we have same API as useState
-            const valueToStore = value instanceof Function ? value(storedValue) : value
-
-            setStoredValue(valueToStore)
-
-            if (typeof window !== "undefined") {
-                window.localStorage.setItem(key, JSON.stringify(valueToStore))
-            }
+            setStoredValue(prev => {
+                const valueToStore = value instanceof Function ? value(prev) : value
+                if (typeof window !== "undefined") {
+                    window.localStorage.setItem(key, JSON.stringify(valueToStore))
+                }
+                return valueToStore
+            })
         } catch (error) {
-            console.error(error)
+            console.error(`Error setting localStorage key "${key}":`, error)
         }
-    }
+    }, [key])
 
     return [storedValue, setValue]
 }

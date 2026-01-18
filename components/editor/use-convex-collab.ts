@@ -29,7 +29,9 @@ export function useConvexCollab(
         if (editor && pageId && startVersion >= 0 && !isInitialized.current) {
             // Check if collab plugin is actually installed
             if (hasCollabPlugin(editor.state)) {
-                console.log(`[Collab] Initialized at version ${startVersion}`)
+                if (process.env.NODE_ENV === 'development') {
+                    console.log(`[Collab] Initialized at version ${startVersion}`)
+                }
                 setSyncedVersion(startVersion)
                 isInitialized.current = true
             }
@@ -68,7 +70,9 @@ export function useConvexCollab(
             if (tr) {
                 editor.view.dispatch(tr)
                 const newVersion = newSteps[newSteps.length - 1].version
-                console.log(`[Collab] Received ${newSteps.length} steps. Version: ${syncedVersion} -> ${newVersion}`)
+                if (process.env.NODE_ENV === 'development') {
+                    console.log(`[Collab] Received ${newSteps.length} steps. Version: ${syncedVersion} -> ${newVersion}`)
+                }
                 setSyncedVersion(newVersion)
 
                 // Clear inFlight if we've caught up

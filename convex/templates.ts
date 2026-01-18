@@ -56,13 +56,45 @@ export const listByCategory = query({
 export const get = query({
   args: { templateId: v.id("templates") },
   handler: async (ctx, args) => {
-    return await ctx.db.get(args.templateId)
+    // Require authentication
+    const identity = await ctx.auth.getUserIdentity()
+    if (!identity) {
+      throw new Error("Unauthorized")
+    }
+
+    const template = await ctx.db.get(args.templateId)
+    if (!template) {
+      return null
+    }
+
+    // If it's a workspace-specific template, verify user has access
+    if (template.workspaceId) {
+      const workspaceId = template.workspaceId // TypeScript now knows this is not undefined
+      const member = await ctx.db
+        .query("workspaceMembers")
+        .withIndex("by_workspace_user", (q) =>
+          q.eq("workspaceId", workspaceId).eq("userId", identity.subject)
+        )
+        .first()
+
+      if (!member) {
+        throw new Error("Access denied to workspace template")
+      }
+    }
+
+    return template
   },
 })
 
-// Seed default templates (unauthenticated for initial setup)
+// Seed default templates (requires authentication)
 export const seed = mutation({
   handler: async (ctx) => {
+    // Require authentication
+    const identity = await ctx.auth.getUserIdentity()
+    if (!identity) {
+      throw new Error("Unauthorized - authentication required to seed templates")
+    }
+
     // Check if templates already exist
     const existing = await ctx.db.query("templates").collect()
     if (existing.length > 0) {
