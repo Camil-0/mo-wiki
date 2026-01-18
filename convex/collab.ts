@@ -3,8 +3,11 @@ import { v } from "convex/values"
 import { mutation, query, QueryCtx, MutationCtx } from "./_generated/server"
 import { Id, Doc } from "./_generated/dataModel"
 
-// Maximum steps to delete per snapshot save to avoid hitting Convex read limits
-const MAX_STEPS_TO_DELETE_PER_SAVE = 500
+// Maximum steps to delete per snapshot save - keep low to avoid read limits
+const MAX_STEPS_TO_DELETE_PER_SAVE = 50
+
+// Only clean up steps if we have more than this threshold
+const CLEANUP_THRESHOLD = 100
 
 interface PageAccess {
     userId: string
@@ -51,13 +54,14 @@ export const getSteps = query({
             return []
         }
 
+        // Limit steps to avoid returning too many at once
         return await ctx.db
             .query("steps")
             .withIndex("by_page_version", (q) =>
                 q.eq("pageId", args.pageId).gt("version", args.version)
             )
-            .order("asc") // Ensure steps are returned in version order
-            .collect()
+            .order("asc")
+            .take(200) // Limit to 200 steps per query
     },
 })
 
@@ -147,14 +151,14 @@ export const getInitialCollabData = query({
         const latestVersion = page.latestVersion || 0
         const snapshotVersion = page.snapshotVersion || 0
 
-        // Get all steps that need to be applied after the snapshot
+        // Get steps that need to be applied after the snapshot - limit to avoid too many reads
         const pendingSteps = await ctx.db
             .query("steps")
             .withIndex("by_page_version", (q) =>
                 q.eq("pageId", args.pageId).gt("version", snapshotVersion)
             )
-            .order("asc") // Ensure steps are returned in version order
-            .collect()
+            .order("asc")
+            .take(500) // Limit pending steps to avoid read limits
 
         return {
             latestVersion,
@@ -193,29 +197,68 @@ export const saveSnapshot = mutation({
                 updatedAt: Date.now(),
             })
 
-            // Clean up old steps that are now included in the snapshot
-            // Limit the number of steps deleted per call to avoid hitting Convex read limits
-            // The next snapshot save will clean up more if needed
-            const oldSteps = await ctx.db
-                .query("steps")
-                .withIndex("by_page_version", (q) =>
-                    q.eq("pageId", args.pageId).lte("version", args.version)
-                )
-                .take(MAX_STEPS_TO_DELETE_PER_SAVE)
+            // Only clean up old steps periodically to avoid excessive reads
+            // Check how many steps exist below the new snapshot version
+            const stepGap = args.version - currentSnapshot
 
-            // Delete old steps
-            for (const step of oldSteps) {
-                await ctx.db.delete(step._id)
+            // Only clean if there's a significant gap (steps to clean)
+            if (stepGap > CLEANUP_THRESHOLD) {
+                const oldSteps = await ctx.db
+                    .query("steps")
+                    .withIndex("by_page_version", (q) =>
+                        q.eq("pageId", args.pageId).lte("version", args.version)
+                    )
+                    .take(MAX_STEPS_TO_DELETE_PER_SAVE)
+
+                // Delete old steps
+                for (const step of oldSteps) {
+                    await ctx.db.delete(step._id)
+                }
+
+                return {
+                    success: true,
+                    stepsDeleted: oldSteps.length,
+                    moreToClean: oldSteps.length === MAX_STEPS_TO_DELETE_PER_SAVE
+                }
             }
 
-            // Return info about cleanup for debugging
-            return {
-                success: true,
-                stepsDeleted: oldSteps.length,
-                moreToClean: oldSteps.length === MAX_STEPS_TO_DELETE_PER_SAVE
-            }
+            return { success: true, stepsDeleted: 0, moreToClean: false }
         }
 
         return { success: true, stepsDeleted: 0, moreToClean: false }
     }
 })
+
+// Separate mutation for manual cleanup - can be called periodically
+export const cleanupOldSteps = mutation({
+    args: {
+        pageId: v.id("pages"),
+    },
+    handler: async (ctx, args) => {
+        const access = await checkPageAccess(ctx, args.pageId)
+        if (!access || access.role === "viewer") {
+            throw new Error("Not authorized")
+        }
+
+        const page = access.page
+        const snapshotVersion = page.snapshotVersion || 0
+
+        // Delete steps up to snapshot version in small batches
+        const oldSteps = await ctx.db
+            .query("steps")
+            .withIndex("by_page_version", (q) =>
+                q.eq("pageId", args.pageId).lte("version", snapshotVersion)
+            )
+            .take(MAX_STEPS_TO_DELETE_PER_SAVE)
+
+        for (const step of oldSteps) {
+            await ctx.db.delete(step._id)
+        }
+
+        return {
+            deleted: oldSteps.length,
+            moreToClean: oldSteps.length === MAX_STEPS_TO_DELETE_PER_SAVE
+        }
+    }
+})
+
