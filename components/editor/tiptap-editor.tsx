@@ -194,6 +194,9 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
 
         setSaveStatus("saving")
         try {
+          // CRITICAL: Always get fresh content from editor at save time, not the debounced parameter
+          // The debounced parameter might be stale (from 2 seconds ago)
+          const freshContent = JSON.stringify(editorInstance.getJSON())
           const version = collabPluginInstalled ? getVersion(editorInstance.state) : startVersion
 
           if (process.env.NODE_ENV === 'development') {
@@ -202,7 +205,7 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
 
           const result = await saveSnapshot({
             pageId,
-            content: newContent,
+            content: freshContent,
             version
           })
 

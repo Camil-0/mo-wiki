@@ -30,7 +30,8 @@
       "mcp__perplexity__perplexity_research",
       "mcp__perplexity__perplexity_search",
       "Bash(npm run build:*)",
-      "mcp__filesystem__write_file"
+      "mcp__filesystem__write_file",
+      "Bash(xargs -I {} git log --all --oneline --decorate)"
     ]
   }
 }
