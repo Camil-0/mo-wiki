@@ -3,7 +3,7 @@
 import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { useParams, useRouter } from "next/navigation"
-import { useEffect, useRef, useCallback } from "react"
+import { useEffect, useRef, useCallback, useState } from "react"
 import { PageHeader } from "@/components/page/page-header"
 import { TiptapEditor, TiptapEditorRef } from "@/components/editor/tiptap-editor"
 import { ShareDialog } from "@/components/workspace/share-dialog"
@@ -32,11 +32,32 @@ export default function PageView() {
       : "skip"
   )
 
+  // Capture initial content once to prevent visual reversion during saves
+  // The collab system is the source of truth during editing, not the query
+  const [capturedInitialContent, setCapturedInitialContent] = useState<string | Record<string, unknown> | null>(null)
+
   // Check if this page has an associated SCRUM board
   const scrumBoard = useQuery(
     api.scrum.getBoardByPage,
     page ? { pageId: page._id } : "skip"
   )
+
+  // Capture initial content once when page first loads
+  useEffect(() => {
+    if (page && capturedInitialContent === null) {
+      try {
+        const parsed = page.content ? JSON.parse(page.content) : ""
+        setCapturedInitialContent(parsed)
+      } catch {
+        setCapturedInitialContent(page.content || "")
+      }
+    }
+  }, [page, capturedInitialContent])
+
+  // Reset captured content when navigating to a different page
+  useEffect(() => {
+    setCapturedInitialContent(null)
+  }, [pageSlug])
 
   // Update header with page title
   useEffect(() => {
@@ -112,15 +133,19 @@ export default function PageView() {
     )
   }
 
-  // Parse content (stored as JSON string)
-  let initialContent: string | Record<string, unknown> = ""
-  try {
-    initialContent = page.content ? JSON.parse(page.content) : ""
-  } catch {
-    initialContent = page.content || ""
-  }
-
   const canEdit = workspace.role === "owner" || workspace.role === "editor"
+
+  // Use captured content if available, otherwise fall back to fresh parse
+  // This prevents visual reversion when the query updates after save
+  const editorContent = capturedInitialContent !== null
+    ? capturedInitialContent
+    : (() => {
+        try {
+          return page.content ? JSON.parse(page.content) : ""
+        } catch {
+          return page.content || ""
+        }
+      })()
 
   return (
     <PageContainer>
@@ -189,7 +214,7 @@ export default function PageView() {
         key={page._id}
         workspaceId={workspace._id}
         pageId={page._id}
-        content={initialContent}
+        content={editorContent}
         onSave={handleSave}
         onWikiLinkClick={handleWikiLinkClick}
         editable={canEdit}
