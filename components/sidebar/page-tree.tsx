@@ -354,13 +354,17 @@ export function PageTree({
                 toast.success("Página anidada")
             } else if (currentDropPosition === "before" || currentDropPosition === "after") {
                 // Reorder: move before or after
+                // When calculating target index, we need to account for the removal of the active item
                 let targetIndex = overIndex
+
                 if (currentDropPosition === "after") {
                     targetIndex = overIndex + 1
                 }
-                // Adjust if moving down
-                if (activeIndex < overIndex && currentDropPosition === "before") {
-                    targetIndex = overIndex - 1
+
+                // If moving down (active is before over), removing active shifts everything up by 1
+                // So we need to subtract 1 from the target index
+                if (activeIndex < overIndex) {
+                    targetIndex = targetIndex - 1
                 }
 
                 await reorder({
