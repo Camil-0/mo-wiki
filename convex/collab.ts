@@ -182,6 +182,7 @@ export const saveSnapshot = mutation({
         pageId: v.id("pages"),
         content: v.string(), // JSON string
         version: v.number(), // The version this content represents
+        updatePageContent: v.optional(v.boolean()), // Control whether to update page.content (default: true)
     },
     handler: async (ctx, args) => {
         // Check access - must be editor or owner
@@ -199,6 +200,9 @@ export const saveSnapshot = mutation({
         const currentSnapshot = page.snapshotVersion || 0
         const currentLatest = page.latestVersion || 0
 
+        // Default to true for backwards compatibility
+        const shouldUpdateContent = args.updatePageContent ?? true
+
         if (args.version > currentSnapshot) {
             // Validate: snapshot shouldn't exceed latest version
             if (args.version > currentLatest) {
@@ -207,7 +211,7 @@ export const saveSnapshot = mutation({
                     `Updating latest to match snapshot.`
                 )
                 await ctx.db.patch(args.pageId, {
-                    content: args.content,
+                    content: shouldUpdateContent ? args.content : page.content, // Only update content if flag is true
                     snapshotVersion: args.version,
                     latestVersion: args.version, // Bump latest to prevent inconsistency
                     updatedBy: access.userId,
@@ -223,12 +227,22 @@ export const saveSnapshot = mutation({
             }
 
             // Normal case
-            await ctx.db.patch(args.pageId, {
-                content: args.content,
-                snapshotVersion: args.version,
-                updatedBy: access.userId,
-                updatedAt: Date.now(),
-            })
+            if (shouldUpdateContent) {
+                // Update both snapshotVersion AND content (existing behavior)
+                await ctx.db.patch(args.pageId, {
+                    content: args.content,
+                    snapshotVersion: args.version,
+                    updatedBy: access.userId,
+                    updatedAt: Date.now(),
+                })
+            } else {
+                // Only update snapshotVersion, NOT content (new behavior to prevent query subscription trigger)
+                await ctx.db.patch(args.pageId, {
+                    snapshotVersion: args.version,
+                    updatedBy: access.userId,
+                    updatedAt: Date.now(),
+                })
+            }
 
             return {
                 success: true,

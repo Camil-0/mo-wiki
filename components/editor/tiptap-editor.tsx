@@ -206,7 +206,8 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
           const result = await saveSnapshot({
             pageId,
             content: freshContent,
-            version
+            version,
+            updatePageContent: false,  // Don't update page.content during editing to prevent query subscription trigger
           })
 
           // Note: onSave callback is kept for backwards compatibility but is no-op in collab mode
@@ -483,6 +484,30 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
       document.addEventListener("keydown", handleKeyDown)
       return () => document.removeEventListener("keydown", handleKeyDown)
     }, [editor, pageId, saveSnapshot, startVersion, collabState, debouncedSave])
+
+    // Save final snapshot on unmount with updatePageContent: true
+    useEffect(() => {
+      return () => {
+        // On unmount, save final snapshot WITH content update so page.content is current for next load
+        if (editor && pageId) {
+          const finalContent = JSON.stringify(editor.getJSON())
+          const hasCollabPluginInstalled = hasCollabPlugin(editor.state)
+          const version = hasCollabPluginInstalled ? getVersion(editor.state) : startVersion
+
+          if (process.env.NODE_ENV === 'development') {
+            console.log(`[Collab] Saving final snapshot on unmount at version ${version}`)
+          }
+
+          // Use void to explicitly ignore the promise (cleanup functions must be synchronous)
+          void saveSnapshot({
+            pageId,
+            content: finalContent,
+            version,
+            updatePageContent: true,  // Update page.content on unmount
+          })
+        }
+      }
+    }, [editor, pageId, startVersion, saveSnapshot])
 
     const handleSuggestionSelect = useCallback((title: string) => {
       if (editor) {
