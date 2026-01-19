@@ -124,15 +124,70 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
         // Check if collab plugin is installed
         const collabPluginInstalled = hasCollabPlugin(editorInstance.state)
 
-        // Don't save snapshot while we have unconfirmed steps
-        // This prevents saving stale content while steps are being synced
+        // WAIT FOR PENDING STEPS TO CONFIRM
+        if (collabPluginInstalled && collabState?.hasPendingStepsRef?.current) {
+          if (process.env.NODE_ENV === 'development') {
+            console.log('[Collab] Pending steps detected, waiting for confirmation...')
+          }
+
+          let cleanupCallback: (() => void) | undefined
+
+          // Create a promise that resolves when steps are confirmed
+          const waitForConfirmation = new Promise<boolean>((resolve) => {
+            const checkAndResolve = () => {
+              if (!collabState.hasPendingStepsRef.current) {
+                if (process.env.NODE_ENV === 'development') {
+                  console.log('[Collab] Steps confirmed, proceeding with save')
+                }
+                resolve(true)
+              }
+            }
+
+            // Check immediately in case it cleared between check and callback setup
+            if (!collabState.hasPendingStepsRef.current) {
+              resolve(true)
+              return
+            }
+
+            // Set up listener for confirmation
+            if (collabState.onStepsConfirmed) {
+              cleanupCallback = collabState.onStepsConfirmed(checkAndResolve)
+            } else {
+              resolve(false) // No collab state available
+            }
+          })
+
+          // Timeout after 5 seconds
+          const timeout = new Promise<boolean>((resolve) => {
+            setTimeout(() => {
+              if (process.env.NODE_ENV === 'development') {
+                console.warn('[Collab] Timeout waiting for step confirmation')
+              }
+              resolve(false)
+            }, 5000)
+          })
+
+          try {
+            await Promise.race([waitForConfirmation, timeout])
+          } finally {
+            if (cleanupCallback) {
+              cleanupCallback()
+            }
+          }
+        }
+
+        // FINAL CHECK: verify no pending steps remain
         if (collabPluginInstalled) {
           const sendable = sendableSteps(editorInstance.state)
           if (sendable && sendable.steps.length > 0) {
-            // Steps are pending, defer save until they're confirmed
             if (process.env.NODE_ENV === 'development') {
-              console.log(`[Collab] Deferring snapshot save - ${sendable.steps.length} steps pending`)
+              console.log(`[Collab] ${sendable.steps.length} steps still pending, scheduling retry`)
             }
+            // Retry after short delay
+            setTimeout(() => {
+              const latestContent = JSON.stringify(editorInstance.getJSON())
+              debouncedSave(latestContent, editorInstance)
+            }, 500)
             return
           }
         }
@@ -140,6 +195,10 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
         setSaveStatus("saving")
         try {
           const version = collabPluginInstalled ? getVersion(editorInstance.state) : startVersion
+
+          if (process.env.NODE_ENV === 'development') {
+            console.log(`[Collab] Saving snapshot at version ${version}`)
+          }
 
           const result = await saveSnapshot({
             pageId,
@@ -150,10 +209,20 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
           // Note: onSave callback is kept for backwards compatibility but is no-op in collab mode
           // Content is persisted via saveSnapshot, wikilinks are synced on snapshot save
 
+          // HANDLE STALE VERSION WITH RETRY
           if (result && 'updated' in result && !result.updated) {
-            if (result.reason === "stale_version" && (result.currentSnapshot ?? 0) > version) {
-              toast.error("Conflicto de versión. Recarga la página.")
-              setSaveStatus("error")
+            if (result.reason === "stale_version") {
+              if (process.env.NODE_ENV === 'development') {
+                console.log(
+                  `[Collab] Stale version detected, retrying with fresh content`
+                )
+              }
+
+              // Don't show error to user - just retry
+              setTimeout(() => {
+                const latestContent = JSON.stringify(editorInstance.getJSON())
+                debouncedSave(latestContent, editorInstance)
+              }, 200)
               return
             }
           }
@@ -290,7 +359,7 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
     // Sync Hook for ongoing collaboration
     // Only start syncing AFTER pending steps have been applied (collabReady=true)
     // This prevents race conditions where subscription fires before editor is at correct version
-    useConvexCollab(
+    const collabState = useConvexCollab(
       collabReady && editor ? editor : null,
       pageId,
       clientId,
@@ -325,13 +394,49 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
             // Get current version from editor collab plugin
             const hasCollabPluginInstalled = hasCollabPlugin(editor.state)
 
-            // Check for pending steps
+            // WAIT FOR PENDING STEPS (same as debouncedSave)
+            if (hasCollabPluginInstalled && collabState?.hasPendingStepsRef?.current) {
+              setSaveStatus("saving")
+
+              let cleanupCallback: (() => void) | undefined
+              const waitForConfirmation = new Promise<boolean>((resolve) => {
+                const checkAndResolve = () => {
+                  if (!collabState.hasPendingStepsRef.current) {
+                    resolve(true)
+                  }
+                }
+
+                if (!collabState.hasPendingStepsRef.current) {
+                  resolve(true)
+                  return
+                }
+
+                if (collabState.onStepsConfirmed) {
+                  cleanupCallback = collabState.onStepsConfirmed(checkAndResolve)
+                } else {
+                  resolve(false)
+                }
+              })
+
+              const timeout = new Promise<boolean>((resolve) => {
+                setTimeout(() => resolve(false), 2000)
+              })
+
+              try {
+                await Promise.race([waitForConfirmation, timeout])
+              } finally {
+                if (cleanupCallback) {
+                  cleanupCallback()
+                }
+              }
+            }
+
+            // Final check
             if (hasCollabPluginInstalled) {
               const sendable = sendableSteps(editor.state)
               if (sendable && sendable.steps.length > 0) {
-                // Show feedback but don't save - steps need to sync first
                 if (process.env.NODE_ENV === 'development') {
-                  console.log(`[Collab] Cannot save - ${sendable.steps.length} steps pending. Wait for sync.`)
+                  console.log(`[Collab] Cmd+S: ${sendable.steps.length} steps still pending`)
                 }
                 setSaveStatus("saving")
                 setTimeout(() => setSaveStatus("idle"), 500)
@@ -347,10 +452,16 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
               // Save snapshot (content persistence is handled by collab system)
               const result = await saveSnapshot({ pageId, content, version })
 
+              // Handle stale version with retry (same as debouncedSave)
               if (result && 'updated' in result && !result.updated) {
-                if (result.reason === "stale_version" && (result.currentSnapshot ?? 0) > version) {
-                  toast.error("Conflicto de versión. Por favor recarga la página.")
-                  setSaveStatus("error")
+                if (result.reason === "stale_version") {
+                  if (process.env.NODE_ENV === 'development') {
+                    console.log('[Collab] Cmd+S: Stale version, retrying')
+                  }
+                  setTimeout(() => {
+                    const latestContent = JSON.stringify(editor.getJSON())
+                    debouncedSave(latestContent, editor)
+                  }, 200)
                   return
                 }
               }
@@ -368,7 +479,7 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
 
       document.addEventListener("keydown", handleKeyDown)
       return () => document.removeEventListener("keydown", handleKeyDown)
-    }, [editor, pageId, saveSnapshot, startVersion])
+    }, [editor, pageId, saveSnapshot, startVersion, collabState, debouncedSave])
 
     const handleSuggestionSelect = useCallback((title: string) => {
       if (editor) {

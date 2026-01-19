@@ -36,6 +36,10 @@ export function useConvexCollab(
     const inFlightVersion = useRef<number | null>(null)
     const isInitialized = useRef(false)
 
+    // Track pending steps for save coordination
+    const hasPendingStepsRef = useRef(false)
+    const onStepsConfirmedCallbacks = useRef<Set<() => void>>(new Set())
+
     const sendStepsMutation = useMutation(api.collab.sendSteps)
 
     // Send local changes to server - defined first so it can be used in other effects
@@ -48,9 +52,17 @@ export function useConvexCollab(
 
         const { version, steps } = sendable
 
+        // No steps to send - clear pending flag
+        if (steps.length === 0) {
+            hasPendingStepsRef.current = false
+            return
+        }
+
         // Don't send if we already have this version in flight
         if (inFlightVersion.current === version) return
 
+        // Mark as pending before sending
+        hasPendingStepsRef.current = true
         inFlightVersion.current = version
 
         sendStepsMutation({
@@ -133,8 +145,18 @@ export function useConvexCollab(
                 }
                 setSyncedVersion(newVersion) // eslint-disable-line react-hooks/set-state-in-effect -- Intentional: sync state with external subscription
 
-                // Clear inFlight - we've received updates that may have rebased our pending steps
+                // Clear pending flag - we've received server confirmation
+                hasPendingStepsRef.current = false
                 inFlightVersion.current = null
+
+                // Notify all listeners that steps are confirmed
+                onStepsConfirmedCallbacks.current.forEach(cb => {
+                    try {
+                        cb()
+                    } catch (err) {
+                        console.error('[Collab] Error in onStepsConfirmed callback:', err)
+                    }
+                })
 
                 // After receiving steps and rebasing, check if we have pending steps to retry
                 // Use queueMicrotask to let state settle before checking
@@ -217,6 +239,13 @@ export function useConvexCollab(
 
     return {
         isReady: syncedVersion >= 0,
-        version: syncedVersion
+        version: syncedVersion,
+        hasPendingStepsRef,
+        onStepsConfirmed: (callback: () => void) => {
+            onStepsConfirmedCallbacks.current.add(callback)
+            return () => {
+                onStepsConfirmedCallbacks.current.delete(callback)
+            }
+        }
     }
 }

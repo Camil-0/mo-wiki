@@ -28,7 +28,9 @@
       "Bash(npx eslint:*)",
       "Bash(timeout:*)",
       "mcp__perplexity__perplexity_research",
-      "mcp__perplexity__perplexity_search"
+      "mcp__perplexity__perplexity_search",
+      "Bash(npm run build:*)",
+      "mcp__filesystem__write_file"
     ]
   }
 }

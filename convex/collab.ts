@@ -197,7 +197,32 @@ export const saveSnapshot = mutation({
 
         // We only update if the snapshot is moving forward
         const currentSnapshot = page.snapshotVersion || 0
+        const currentLatest = page.latestVersion || 0
+
         if (args.version > currentSnapshot) {
+            // Validate: snapshot shouldn't exceed latest version
+            if (args.version > currentLatest) {
+                console.warn(
+                    `[Collab] Snapshot version ${args.version} exceeds latest ${currentLatest}. ` +
+                    `Updating latest to match snapshot.`
+                )
+                await ctx.db.patch(args.pageId, {
+                    content: args.content,
+                    snapshotVersion: args.version,
+                    latestVersion: args.version, // Bump latest to prevent inconsistency
+                    updatedBy: access.userId,
+                    updatedAt: Date.now(),
+                })
+
+                return {
+                    success: true,
+                    updated: true,
+                    snapshotVersion: args.version,
+                    latestVersion: args.version
+                }
+            }
+
+            // Normal case
             await ctx.db.patch(args.pageId, {
                 content: args.content,
                 snapshotVersion: args.version,
@@ -205,10 +230,22 @@ export const saveSnapshot = mutation({
                 updatedAt: Date.now(),
             })
 
-            return { success: true, updated: true }
+            return {
+                success: true,
+                updated: true,
+                snapshotVersion: args.version,
+                latestVersion: currentLatest
+            }
         }
 
-        return { success: true, updated: false, reason: "stale_version", currentSnapshot }
+        // Stale version - return current state
+        return {
+            success: true,
+            updated: false,
+            reason: "stale_version",
+            currentSnapshot,
+            latestVersion: currentLatest
+        }
     }
 })
 
