@@ -85,6 +85,9 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
     // Track captured initial content (captured once per pageId)
     const [capturedContent, setCapturedContent] = useState<string | null>(null)
 
+    // Track last full content save time to ensure periodic persistence
+    const lastFullSaveTime = useRef<number>(0)
+
     // Fetch initial collab data (includes pending steps)
     const initialCollab = useQuery(
       api.collab.getInitialCollabData,
@@ -199,16 +202,26 @@ export const TiptapEditor = forwardRef<TiptapEditorRef, TiptapEditorProps>(
           const freshContent = JSON.stringify(editorInstance.getJSON())
           const version = collabPluginInstalled ? getVersion(editorInstance.state) : startVersion
 
+          // Determine if we should do a full content save (update page.content)
+          // Full save every 30 seconds to ensure persistence, otherwise metadata-only
+          const now = Date.now()
+          const timeSinceLastFullSave = now - lastFullSaveTime.current
+          const shouldDoFullSave = timeSinceLastFullSave > 30000  // 30 seconds
+
           if (process.env.NODE_ENV === 'development') {
-            console.log(`[Collab] Saving snapshot at version ${version}`)
+            console.log(`[Collab] Saving snapshot at version ${version} (full: ${shouldDoFullSave})`)
           }
 
           const result = await saveSnapshot({
             pageId,
             content: freshContent,
             version,
-            updatePageContent: false,  // Don't update page.content during editing to prevent query subscription trigger
+            updatePageContent: shouldDoFullSave,  // Periodic full saves for persistence, metadata-only otherwise
           })
+
+          if (shouldDoFullSave) {
+            lastFullSaveTime.current = now
+          }
 
           // Note: onSave callback is kept for backwards compatibility but is no-op in collab mode
           // Content is persisted via saveSnapshot, wikilinks are synced on snapshot save
