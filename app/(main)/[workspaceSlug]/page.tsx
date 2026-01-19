@@ -171,30 +171,30 @@ export default function WorkspaceDashboard() {
                 </CardContent>
               </Card>
             ) : (
-              <div className="space-y-3">
+              <div className="flex flex-col gap-2">
                 {recentByMe.map((page) => (
                   <Link key={page._id} href={`/${workspaceSlug}/${page.slug}`}>
                     <Card className="cursor-pointer transition-colors hover:border-primary/50 hover:bg-accent/50">
-                      <CardHeader className="p-4">
-                        <div className="flex items-start gap-3">
+                      <CardHeader className="p-3">
+                        <div className="flex items-center gap-2">
                           {page.icon ? (
-                            <span className="text-xl">{page.icon}</span>
+                            <span className="text-base">{page.icon}</span>
                           ) : page.type === "board" ? (
-                            <IconLayoutKanban className="size-5 text-primary" />
+                            <IconLayoutKanban className="size-4 text-primary" />
                           ) : (
-                            <IconFile className="size-5 text-muted-foreground" />
+                            <IconFile className="size-4 text-muted-foreground" />
                           )}
-                          <div className="flex-1 overflow-hidden">
+                          <div className="flex-1 overflow-hidden min-w-0">
                             <CardTitle className="truncate text-sm">
                               {page.title}
                             </CardTitle>
-                            <CardDescription className="text-xs">
-                              {formatDistanceToNow(page.updatedAt, {
-                                addSuffix: true,
-                                locale: es,
-                              })}
-                            </CardDescription>
                           </div>
+                          <CardDescription className="text-xs shrink-0">
+                            {formatDistanceToNow(page.updatedAt, {
+                              addSuffix: true,
+                              locale: es,
+                            })}
+                          </CardDescription>
                         </div>
                       </CardHeader>
                     </Card>
@@ -222,38 +222,36 @@ export default function WorkspaceDashboard() {
                 </CardContent>
               </Card>
             ) : (
-              <div className="space-y-3">
+              <div className="flex flex-col gap-2">
                 {recentByOthers.map((page) => (
                   <Link key={page._id} href={`/${workspaceSlug}/${page.slug}`}>
                     <Card className="cursor-pointer transition-colors hover:border-primary/50 hover:bg-accent/50">
-                      <CardHeader className="p-4">
-                        <div className="flex items-start gap-3">
+                      <CardHeader className="p-3">
+                        <div className="flex items-center gap-2">
                           {page.icon ? (
-                            <span className="text-xl">{page.icon}</span>
+                            <span className="text-base">{page.icon}</span>
                           ) : page.type === "board" ? (
-                            <IconLayoutKanban className="size-5 text-primary" />
+                            <IconLayoutKanban className="size-4 text-primary" />
                           ) : (
-                            <IconFile className="size-5 text-muted-foreground" />
+                            <IconFile className="size-4 text-muted-foreground" />
                           )}
-                          <div className="flex-1 overflow-hidden">
+                          <div className="flex-1 overflow-hidden min-w-0">
                             <CardTitle className="truncate text-sm">
                               {page.title}
                             </CardTitle>
-                            <CardDescription className="flex items-center gap-1.5 text-xs">
-                              <Avatar className="size-4">
-                                <AvatarImage src={page.updatedByAvatar} />
-                                <AvatarFallback className="text-[8px]">
-                                  {page.updatedByName?.[0] || "?"}
-                                </AvatarFallback>
-                              </Avatar>
-                              <span className="truncate">{page.updatedByName}</span>
-                              <span className="text-muted-foreground/60">•</span>
-                              <span className="shrink-0 text-muted-foreground">
-                                {formatDistanceToNow(page.updatedAt, {
-                                  addSuffix: true,
-                                  locale: es,
-                                })}
-                              </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <Avatar className="size-4">
+                              <AvatarImage src={page.updatedByAvatar} />
+                              <AvatarFallback className="text-[8px]">
+                                {page.updatedByName?.[0] || "?"}
+                              </AvatarFallback>
+                            </Avatar>
+                            <CardDescription className="text-xs">
+                              {formatDistanceToNow(page.updatedAt, {
+                                addSuffix: true,
+                                locale: es,
+                              })}
                             </CardDescription>
                           </div>
                         </div>

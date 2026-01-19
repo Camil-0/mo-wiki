@@ -172,29 +172,42 @@ export function PageItem({
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-52" side="right" sideOffset={5}>
-                            {/* Move actions */}
-                            <DropdownMenuItem
-                                onClick={(e) => {
-                                    e.preventDefault()
-                                    e.stopPropagation()
-                                    onMoveUp?.(page._id)
-                                }}
-                                disabled={isFirst}
-                            >
-                                <IconArrowUp className="mr-2 size-4" />
-                                Mover arriba
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                                onClick={(e) => {
-                                    e.preventDefault()
-                                    e.stopPropagation()
-                                    onMoveDown?.(page._id)
-                                }}
-                                disabled={isLast}
-                            >
-                                <IconArrowDown className="mr-2 size-4" />
-                                Mover abajo
-                            </DropdownMenuItem>
+                            {/* Move actions - same row */}
+                            <div className="flex items-center px-2 py-1.5">
+                                <span className="text-sm text-muted-foreground mr-auto">Mover</span>
+                                <div className="flex gap-1">
+                                    <button
+                                        onClick={(e) => {
+                                            e.preventDefault()
+                                            e.stopPropagation()
+                                            onMoveUp?.(page._id)
+                                        }}
+                                        disabled={isFirst}
+                                        className={cn(
+                                            "p-1.5 rounded-md hover:bg-accent transition-colors",
+                                            isFirst && "opacity-30 cursor-not-allowed hover:bg-transparent"
+                                        )}
+                                        title="Mover arriba"
+                                    >
+                                        <IconArrowUp className="size-4" />
+                                    </button>
+                                    <button
+                                        onClick={(e) => {
+                                            e.preventDefault()
+                                            e.stopPropagation()
+                                            onMoveDown?.(page._id)
+                                        }}
+                                        disabled={isLast}
+                                        className={cn(
+                                            "p-1.5 rounded-md hover:bg-accent transition-colors",
+                                            isLast && "opacity-30 cursor-not-allowed hover:bg-transparent"
+                                        )}
+                                        title="Mover abajo"
+                                    >
+                                        <IconArrowDown className="size-4" />
+                                    </button>
+                                </div>
+                            </div>
 
                             <DropdownMenuSeparator />
 

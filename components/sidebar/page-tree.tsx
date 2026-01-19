@@ -329,6 +329,9 @@ export function PageTree({
     const handleDragEnd = async (event: DragEndEvent) => {
         const { active, over } = event
 
+        // Capture position before clearing state
+        const currentDropPosition = dropPosition
+
         setActiveId(null)
         setOverId(null)
         setDropPosition(null)
@@ -343,22 +346,20 @@ export function PageTree({
 
         if (activeIndex === -1 || overIndex === -1) return
 
-        const overPage = allPages[overIndex]
-
         try {
-            if (dropPosition === "inside") {
+            if (currentDropPosition === "inside") {
                 // Nest inside the target page
                 await update({ pageId: activePageId, parentId: overPageId })
                 setExpanded(prev => ({ ...prev, [overPageId]: true }))
                 toast.success("Página anidada")
-            } else {
+            } else if (currentDropPosition === "before" || currentDropPosition === "after") {
                 // Reorder: move before or after
                 let targetIndex = overIndex
-                if (dropPosition === "after") {
+                if (currentDropPosition === "after") {
                     targetIndex = overIndex + 1
                 }
                 // Adjust if moving down
-                if (activeIndex < overIndex && dropPosition === "before") {
+                if (activeIndex < overIndex && currentDropPosition === "before") {
                     targetIndex = overIndex - 1
                 }
 
@@ -367,6 +368,7 @@ export function PageTree({
                     targetParentId: parentId,
                     targetIndex: Math.max(0, targetIndex),
                 })
+                toast.success("Página reordenada")
             }
         } catch (error) {
             toast.error("Error al mover página")
