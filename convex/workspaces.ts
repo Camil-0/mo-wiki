@@ -233,7 +233,7 @@ export const removeMember = mutation({
       throw new Error("Only owners can remove members")
     }
 
-    // Cannot remove owner
+    // Try to find as workspace member first
     const targetMembership = await ctx.db
       .query("workspaceMembers")
       .withIndex("by_workspace_user", (q) =>
@@ -241,34 +241,51 @@ export const removeMember = mutation({
       )
       .first()
 
-    if (!targetMembership) {
-      throw new Error("User is not a member")
+    if (targetMembership) {
+      if (targetMembership.role === "owner") {
+        throw new Error("Cannot remove the owner")
+      }
+
+      // Get workspace info for notification
+      const workspace = await ctx.db.get(args.workspaceId)
+
+      await ctx.db.delete(targetMembership._id)
+
+      // Notify the removed user
+      if (workspace) {
+        await ctx.db.insert("notifications", {
+          userId: args.userId,
+          workspaceId: args.workspaceId,
+          type: "removed_from_workspace",
+          title: "Eliminado del workspace",
+          message: `Has sido eliminado del workspace "${workspace.name}"`,
+          fromUserId: identity.subject,
+          isRead: false,
+          createdAt: Date.now(),
+        })
+      }
+
+      return { success: true }
     }
 
-    if (targetMembership.role === "owner") {
-      throw new Error("Cannot remove the owner")
+    // If not found as member, check if userId is actually an email (pending invitation)
+    const pendingInvitation = await ctx.db
+      .query("invitations")
+      .withIndex("by_email", (q) => q.eq("email", args.userId))
+      .filter((q) =>
+        q.and(
+          q.eq(q.field("workspaceId"), args.workspaceId),
+          q.eq(q.field("status"), "pending")
+        )
+      )
+      .first()
+
+    if (pendingInvitation) {
+      await ctx.db.patch(pendingInvitation._id, { status: "revoked" })
+      return { success: true }
     }
 
-    // Get workspace info for notification
-    const workspace = await ctx.db.get(args.workspaceId)
-
-    await ctx.db.delete(targetMembership._id)
-
-    // Notify the removed user
-    if (workspace) {
-      await ctx.db.insert("notifications", {
-        userId: args.userId,
-        workspaceId: args.workspaceId,
-        type: "removed_from_workspace",
-        title: "Eliminado del workspace",
-        message: `Has sido eliminado del workspace "${workspace.name}"`,
-        fromUserId: identity.subject,
-        isRead: false,
-        createdAt: Date.now(),
-      })
-    }
-
-    return { success: true }
+    throw new Error("User is not a member or pending invitee")
   },
 })
 
@@ -316,21 +333,30 @@ export const getMembers = query({
       })
     )
 
-    // Also get pending invitations
+    // Also get pending invitations (exclude those whose email is already a member)
     const invitations = await ctx.db
       .query("invitations")
       .withIndex("by_workspace", (q) => q.eq("workspaceId", args.workspaceId))
       .filter((q) => q.eq(q.field("status"), "pending"))
       .collect()
 
-    const formattedInvitations = invitations.map((inv) => ({
-      _id: inv._id,
-      userId: inv.email,
-      email: inv.email,
-      role: inv.role,
-      joinedAt: inv.createdAt,
-      isPending: true,
-    }))
+    // Get emails of existing members to filter out accepted-but-not-cleaned invitations
+    const memberEmails = new Set(
+      membersWithUserInfo
+        .map((m) => m.email?.toLowerCase())
+        .filter(Boolean)
+    )
+
+    const formattedInvitations = invitations
+      .filter((inv) => !memberEmails.has(inv.email.toLowerCase()))
+      .map((inv) => ({
+        _id: inv._id,
+        userId: inv.email,
+        email: inv.email,
+        role: inv.role,
+        joinedAt: inv.createdAt,
+        isPending: true,
+      }))
 
     return [...membersWithUserInfo, ...formattedInvitations]
   },
@@ -378,25 +404,40 @@ export const inviteUser = mutation({
     const inviterName = inviterUser?.name || inviterUser?.email || "Alguien"
 
     if (isEmail) {
-      // Try to find existing user by email
+      // Try to find existing user by email (case-insensitive)
       const existingUser = await ctx.db
         .query("users")
         .withIndex("by_email", (q) => q.eq("email", args.emailOrId))
         .unique()
 
-      if (existingUser) {
-        targetUserId = existingUser.userId
+      // Also try lowercase version
+      const existingUserLower = !existingUser
+        ? await ctx.db
+            .query("users")
+            .withIndex("by_email", (q) => q.eq("email", args.emailOrId.toLowerCase()))
+            .unique()
+        : null
+
+      const foundUser = existingUser || existingUserLower
+
+      if (foundUser) {
+        targetUserId = foundUser.userId
       } else {
         // Create invitation if user not found
         // Check for existing pending invitation
         const existingInvite = await ctx.db
           .query("invitations")
           .withIndex("by_email", (q) => q.eq("email", args.emailOrId))
-          .filter((q) => q.eq(q.field("workspaceId"), args.workspaceId))
+          .filter((q) =>
+            q.and(
+              q.eq(q.field("workspaceId"), args.workspaceId),
+              q.eq(q.field("status"), "pending")
+            )
+          )
           .first()
 
         if (existingInvite) {
-          throw new Error("Invitation already sent to this email")
+          throw new Error("Ya se envió una invitación a este correo")
         }
 
         await ctx.db.insert("invitations", {
@@ -411,6 +452,29 @@ export const inviteUser = mutation({
 
         return { status: "invited" }
       }
+    } else {
+      // Not an email - try to find by username
+      const userByUsername = await ctx.db
+        .query("users")
+        .withIndex("by_username", (q) => q.eq("username", args.emailOrId))
+        .unique()
+
+      if (userByUsername) {
+        targetUserId = userByUsername.userId
+      } else {
+        // Try by userId directly
+        const userByUserId = await ctx.db
+          .query("users")
+          .withIndex("by_userId", (q) => q.eq("userId", args.emailOrId))
+          .unique()
+
+        if (!userByUserId) {
+          throw new Error(
+            "Ese usuario no se encuentra registrado en la plataforma. Verifica el correo o nombre de usuario."
+          )
+        }
+        targetUserId = userByUserId.userId
+      }
     }
 
     // Check if already a member
@@ -422,7 +486,7 @@ export const inviteUser = mutation({
       .first()
 
     if (existingMember) {
-      throw new Error("User is already a member")
+      throw new Error("Este usuario ya es miembro del workspace")
     }
 
     // Add directly
@@ -597,6 +661,7 @@ export const acceptInvitation = mutation({
     if (!identity) throw new Error("Not authenticated")
 
     const userId = identity.subject
+    const userEmail = identity.email
 
     // Check if already a member
     const existingMember = await ctx.db
@@ -607,6 +672,22 @@ export const acceptInvitation = mutation({
       .first()
 
     if (existingMember) {
+      // Even if already a member, clean up any lingering pending invitations
+      if (userEmail) {
+        const pendingInvitations = await ctx.db
+          .query("invitations")
+          .withIndex("by_email", (q) => q.eq("email", userEmail))
+          .filter((q) =>
+            q.and(
+              q.eq(q.field("workspaceId"), args.workspaceId),
+              q.eq(q.field("status"), "pending")
+            )
+          )
+          .collect()
+        for (const inv of pendingInvitations) {
+          await ctx.db.patch(inv._id, { status: "accepted" })
+        }
+      }
       return { success: true, alreadyMember: true }
     }
 
@@ -621,11 +702,41 @@ export const acceptInvitation = mutation({
       .unique()
     const acceptingUserName = acceptingUser?.name || acceptingUser?.email || "Un usuario"
 
-    // Add as editor
+    // Mark pending invitation as accepted
+    if (userEmail) {
+      const pendingInvitations = await ctx.db
+        .query("invitations")
+        .withIndex("by_email", (q) => q.eq("email", userEmail))
+        .filter((q) =>
+          q.and(
+            q.eq(q.field("workspaceId"), args.workspaceId),
+            q.eq(q.field("status"), "pending")
+          )
+        )
+        .collect()
+      for (const inv of pendingInvitations) {
+        await ctx.db.patch(inv._id, { status: "accepted" })
+      }
+    }
+
+    // Determine role from invitation or default to editor
+    let role: "editor" | "viewer" = "editor"
+    if (userEmail) {
+      const inv = await ctx.db
+        .query("invitations")
+        .withIndex("by_email", (q) => q.eq("email", userEmail))
+        .filter((q) => q.eq(q.field("workspaceId"), args.workspaceId))
+        .first()
+      if (inv) {
+        role = inv.role
+      }
+    }
+
+    // Add as member
     await ctx.db.insert("workspaceMembers", {
       workspaceId: args.workspaceId,
       userId,
-      role: "editor",
+      role,
       joinedAt: Date.now(),
     })
 

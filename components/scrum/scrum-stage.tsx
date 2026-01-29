@@ -5,7 +5,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
-import { ScrumCard, ScrumCardData } from "./scrum-card";
+import { ScrumCard, ScrumCardData, MemberInfo } from "./scrum-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { IconPlus, IconDots, IconPencil, IconTrash, IconPalette } from "@tabler/icons-react";
@@ -41,6 +41,7 @@ export interface ScrumStageData {
 interface ScrumStageProps {
     stage: ScrumStageData
     cards: ScrumCardData[]
+    members?: MemberInfo[]
     onAddCard?: (stageId: Id<"scrumStages">) => void
     onCardClick?: (card: ScrumCardData) => void
     onCardDelete?: (cardId: Id<"scrumCards">) => void
@@ -59,7 +60,7 @@ const STAGE_COLORS = [
     "#ec4899", // pink
 ];
 
-export function ScrumStage({ stage, cards, onAddCard, onCardClick, onCardDelete, onUpdateStage, onDeleteStage }: ScrumStageProps) {
+export function ScrumStage({ stage, cards, members, onAddCard, onCardClick, onCardDelete, onUpdateStage, onDeleteStage }: ScrumStageProps) {
     const [isEditing, setIsEditing] = useState(false);
     const [editName, setEditName] = useState(stage.name);
     const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -218,6 +219,7 @@ export function ScrumStage({ stage, cards, onAddCard, onCardClick, onCardDelete,
                                 <ScrumCard
                                     key={card._id}
                                     card={card}
+                                    members={members}
                                     onClick={() => onCardClick?.(card)}
                                     onDelete={() => onCardDelete?.(card._id)}
                                 />

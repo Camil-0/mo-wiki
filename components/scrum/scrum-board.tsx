@@ -52,6 +52,22 @@ export function ScrumBoard({ boardId }: ScrumBoardProps) {
     const board = useQuery(api.scrum.getBoard, { boardId })
     const stages = useQuery(api.scrum.getStages, { boardId })
     const cardsRaw = useQuery(api.scrum.getCards, { boardId })
+    const membersRaw = useQuery(
+        api.workspaces.getMembers,
+        board?.workspaceId ? { workspaceId: board.workspaceId } : "skip"
+    )
+    const members = useMemo(
+        () =>
+            membersRaw
+                ?.filter((m: any) => !m.isPending)
+                .map((m: any) => ({
+                    userId: m.userId,
+                    name: m.name,
+                    email: m.email,
+                    avatar: m.avatar,
+                })) ?? [],
+        [membersRaw]
+    )
 
     // --- Mutations ---
     const moveCardMutation = useMutation(api.scrum.moveCard)
@@ -445,6 +461,7 @@ export function ScrumBoard({ boardId }: ScrumBoardProps) {
                                     <ScrumStage
                                         stage={stage}
                                         cards={cardsByStage[stage._id] || []}
+                                        members={members}
                                         onAddCard={handleOpenAddCard}
                                         onCardClick={(card) => setSelectedCardId(card._id)}
                                         onCardDelete={handleDeleteCard}
@@ -500,11 +517,11 @@ export function ScrumBoard({ boardId }: ScrumBoardProps) {
                     <DragOverlay>
                         {activeId ? (
                             stages.find(s => s._id === activeId) ? (
-                                <ScrumStage stage={stages.find(s => s._id === activeId)!} cards={cardsByStage[activeId] || []} />
+                                <ScrumStage stage={stages.find(s => s._id === activeId)!} cards={cardsByStage[activeId] || []} members={members} />
                             ) : (
                                 (() => {
                                     const card = cardsRaw?.find(c => c._id === activeId)
-                                    return card ? <ScrumCard card={card} /> : null
+                                    return card ? <ScrumCard card={card} members={members} /> : null
                                 })()
                             )
                         ) : null}

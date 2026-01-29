@@ -40,13 +40,21 @@ export interface ScrumCardData {
     stageId: Id<"scrumStages">
 }
 
+export interface MemberInfo {
+    userId: string
+    name?: string
+    email?: string
+    avatar?: string
+}
+
 interface ScrumCardProps {
     card: ScrumCardData
+    members?: MemberInfo[]
     onClick?: () => void
     onDelete?: () => void
 }
 
-export function ScrumCard({ card, onClick, onDelete }: ScrumCardProps) {
+export function ScrumCard({ card, members, onClick, onDelete }: ScrumCardProps) {
     const [showDeleteDialog, setShowDeleteDialog] = useState(false)
 
     const {
@@ -228,13 +236,19 @@ export function ScrumCard({ card, onClick, onDelete }: ScrumCardProps) {
                     <div className="flex items-center gap-2">
                         {card.assignees.length > 0 && (
                             <div className="flex -space-x-2">
-                                {card.assignees.slice(0, 3).map((userId, i) => (
-                                    <Avatar key={userId + i} className="size-6 border-2 border-card shadow-sm">
-                                        <AvatarFallback className="text-[9px] bg-primary/20 font-medium">
-                                            {userId.slice(0, 2).toUpperCase()}
-                                        </AvatarFallback>
-                                    </Avatar>
-                                ))}
+                                {card.assignees.slice(0, 3).map((userId, i) => {
+                                    const member = members?.find((m) => m.userId === userId)
+                                    const displayName = member?.name || member?.email || userId
+                                    const initials = displayName.slice(0, 2).toUpperCase()
+                                    return (
+                                        <Avatar key={userId + i} className="size-6 border-2 border-card shadow-sm">
+                                            {member?.avatar && <AvatarImage src={member.avatar} />}
+                                            <AvatarFallback className="text-[9px] bg-primary/20 font-medium">
+                                                {initials}
+                                            </AvatarFallback>
+                                        </Avatar>
+                                    )
+                                })}
                                 {card.assignees.length > 3 && (
                                     <div className="size-6 rounded-full bg-muted border-2 border-card flex items-center justify-center text-[9px] font-medium shadow-sm">
                                         +{card.assignees.length - 3}
