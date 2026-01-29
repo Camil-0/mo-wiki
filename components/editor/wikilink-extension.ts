@@ -112,16 +112,19 @@ export const WikiLink = Node.create<WikiLinkOptions>({
               // Delete the [[ and any typed text
               tr.delete(matchStart, from)
 
-              // Insert the wikiLink node
-              const node = state.schema.nodes.wikiLink.create(
+              // Insert the wikiLink node + a trailing space so the cursor escapes the node
+              const wikiNode = state.schema.nodes.wikiLink.create(
                 { title },
                 state.schema.text(title)
               )
-              tr.insert(matchStart, node)
+              const spaceText = state.schema.text(" ")
 
-              // Move cursor after the node
-              const newPos = matchStart + node.nodeSize
-              tr.setSelection(TextSelection.near(tr.doc.resolve(newPos)))
+              tr.insert(matchStart, wikiNode)
+              tr.insert(matchStart + wikiNode.nodeSize, spaceText)
+
+              // Place cursor right after the space (guaranteed to be outside the wikiLink)
+              const posAfterSpace = matchStart + wikiNode.nodeSize + spaceText.nodeSize
+              tr.setSelection(TextSelection.create(tr.doc, posAfterSpace))
 
               dispatch(tr)
               return true
@@ -140,11 +143,18 @@ export const WikiLink = Node.create<WikiLinkOptions>({
           const title = match[1]?.trim()
           if (!title) return
 
-          commands.insertContentAt(range, {
-            type: this.name,
-            attrs: { title },
-            content: [{ type: "text", text: title }],
-          })
+          // Insert wikiLink node followed by a space so cursor escapes
+          commands.insertContentAt(range, [
+            {
+              type: this.name,
+              attrs: { title },
+              content: [{ type: "text", text: title }],
+            },
+            {
+              type: "text",
+              text: " ",
+            },
+          ])
         },
       }),
     ]
