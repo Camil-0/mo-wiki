@@ -10,6 +10,8 @@ import { Sidebar } from "@/components/sidebar/sidebar"
 import { AIChatPanel } from "@/components/ai/ai-chat-panel"
 import { Button } from "@/components/ui/button"
 import { LoadingSkeleton, ShortcutsDialog } from "@/components/shared"
+import { CommandPalette } from "@/components/command-palette"
+import { OfflineIndicator } from "@/components/offline-indicator"
 import { cn } from "@/lib/utils"
 
 export default function WorkspaceLayout({
@@ -154,6 +156,15 @@ export default function WorkspaceLayout({
 
       {/* Keyboard shortcuts dialog (Ctrl+?) */}
       <ShortcutsDialog />
+
+      {/* Command Palette (Cmd+K) */}
+      <CommandPalette
+        workspaceId={workspace._id}
+        workspaceSlug={workspaceSlug}
+      />
+
+      {/* Offline indicator */}
+      <OfflineIndicator />
     </div>
   )
 }

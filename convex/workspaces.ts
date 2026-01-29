@@ -448,6 +448,28 @@ export const inviteUser = mutation({
     return { status: "added" }
   },
 })
+// Check if user is already a member of a workspace
+export const checkMembership = query({
+  args: { workspaceId: v.id("workspaces") },
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity()
+    if (!identity) return { isMember: false, isAuthenticated: false }
+
+    const membership = await ctx.db
+      .query("workspaceMembers")
+      .withIndex("by_workspace_user", (q) =>
+        q.eq("workspaceId", args.workspaceId).eq("userId", identity.subject)
+      )
+      .first()
+
+    return {
+      isMember: !!membership,
+      isAuthenticated: true,
+      role: membership?.role,
+    }
+  },
+})
+
 // Join a workspace via link
 export const joinWorkspace = mutation({
   args: { workspaceId: v.id("workspaces") },
@@ -458,6 +480,7 @@ export const joinWorkspace = mutation({
     }
 
     const userId = identity.subject
+    const userEmail = identity.email
 
     // Check if already a member
     const existingMember = await ctx.db
@@ -468,10 +491,78 @@ export const joinWorkspace = mutation({
       .first()
 
     if (existingMember) {
-      return { success: true }
+      return { success: true, alreadyMember: true }
     }
 
-    // Add as editor by default for join links
+    // Get workspace info for notifications
+    const workspace = await ctx.db.get(args.workspaceId)
+    if (!workspace) throw new Error("Workspace not found")
+
+    // Check for pending invitation for this email and accept it
+    if (userEmail) {
+      const pendingInvitation = await ctx.db
+        .query("invitations")
+        .withIndex("by_email", (q) => q.eq("email", userEmail))
+        .filter((q) =>
+          q.and(
+            q.eq(q.field("workspaceId"), args.workspaceId),
+            q.eq(q.field("status"), "pending")
+          )
+        )
+        .first()
+
+      if (pendingInvitation) {
+        // Mark invitation as accepted
+        await ctx.db.patch(pendingInvitation._id, { status: "accepted" })
+
+        // Add with the role from the invitation
+        await ctx.db.insert("workspaceMembers", {
+          workspaceId: args.workspaceId,
+          userId,
+          role: pendingInvitation.role,
+          joinedAt: Date.now(),
+        })
+
+        // Get user info for notification
+        const joiningUser = await ctx.db
+          .query("users")
+          .withIndex("by_userId", (q) => q.eq("userId", userId))
+          .unique()
+        const joiningUserName = joiningUser?.name || joiningUser?.email || "Un usuario"
+
+        // Notify workspace owner
+        await ctx.db.insert("notifications", {
+          userId: workspace.ownerId,
+          workspaceId: args.workspaceId,
+          type: "invite_accepted",
+          title: "Invitación aceptada",
+          message: `${joiningUserName} ha aceptado tu invitación a "${workspace.name}"`,
+          fromUserId: userId,
+          isRead: false,
+          createdAt: Date.now(),
+        })
+
+        // Delete the related notification if any
+        const relatedNotifications = await ctx.db
+          .query("notifications")
+          .withIndex("by_user", (q) => q.eq("userId", userId))
+          .filter((q) =>
+            q.and(
+              q.eq(q.field("workspaceId"), args.workspaceId),
+              q.eq(q.field("type"), "workspace_invite")
+            )
+          )
+          .collect()
+
+        for (const notif of relatedNotifications) {
+          await ctx.db.patch(notif._id, { isRead: true })
+        }
+
+        return { success: true, role: pendingInvitation.role }
+      }
+    }
+
+    // No pending invitation, add as editor by default
     await ctx.db.insert("workspaceMembers", {
       workspaceId: args.workspaceId,
       userId,

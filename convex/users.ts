@@ -42,6 +42,35 @@ export const store = mutation({
             avatar: args.avatar,
         })
 
+        // Buscar invitaciones pendientes para este email y crear notificaciones
+        const pendingInvitations = await ctx.db
+            .query("invitations")
+            .withIndex("by_email", (q) => q.eq("email", args.email))
+            .filter((q) => q.eq(q.field("status"), "pending"))
+            .collect()
+
+        for (const invitation of pendingInvitations) {
+            // Obtener info del workspace e invitador
+            const workspace = await ctx.db.get(invitation.workspaceId)
+            const inviter = await ctx.db
+                .query("users")
+                .withIndex("by_userId", (q) => q.eq("userId", invitation.invitedBy))
+                .unique()
+
+            // Crear notificación para el nuevo usuario
+            await ctx.db.insert("notifications", {
+                userId: userId, // El Clerk ID del usuario recién registrado
+                workspaceId: invitation.workspaceId,
+                type: "workspace_invite",
+                title: "Invitación a workspace",
+                message: `${inviter?.name || inviter?.email || "Alguien"} te ha invitado a "${workspace?.name || "un workspace"}"`,
+                fromUserId: invitation.invitedBy,
+                invitationId: invitation._id,
+                isRead: false,
+                createdAt: Date.now(),
+            })
+        }
+
         return newUserId
     },
 })
@@ -65,6 +94,16 @@ export const getCurrentUser = query({
         return await ctx.db
             .query("users")
             .withIndex("by_userId", (q) => q.eq("userId", identity.subject))
+            .unique()
+    },
+})
+
+export const getByUserId = query({
+    args: { odlUserId: v.string() },
+    handler: async (ctx, args) => {
+        return await ctx.db
+            .query("users")
+            .withIndex("by_userId", (q) => q.eq("userId", args.odlUserId))
             .unique()
     },
 })
@@ -97,7 +136,7 @@ export const updateProfile = mutation({
             }
         }
 
-        const updates: Record<string, any> = {}
+        const updates: Record<string, string | undefined> = {}
         if (args.name !== undefined) updates.name = args.name
         if (args.username !== undefined) updates.username = args.username
 

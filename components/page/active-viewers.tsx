@@ -15,6 +15,7 @@ interface Viewer {
   userName: string
   userAvatar?: string
   lastSeen: number
+  isTyping?: boolean
 }
 
 interface ActiveViewersProps {
@@ -32,6 +33,7 @@ export function ActiveViewers({
 
   const visibleViewers = viewers.slice(0, maxVisible)
   const remainingCount = viewers.length - maxVisible
+  const typingViewers = viewers.filter((v) => v.isTyping)
 
   return (
     <TooltipProvider delayDuration={300}>
@@ -40,16 +42,27 @@ export function ActiveViewers({
           {visibleViewers.map((viewer) => (
             <Tooltip key={viewer._id}>
               <TooltipTrigger asChild>
-                <Avatar className="size-7 border-2 border-background ring-0 transition-transform hover:z-10 hover:scale-110">
-                  <AvatarImage src={viewer.userAvatar} alt={viewer.userName} />
-                  <AvatarFallback className="bg-primary/20 text-[10px] font-medium text-primary">
-                    {getInitials(viewer.userName)}
-                  </AvatarFallback>
-                </Avatar>
+                <div className="relative">
+                  <Avatar className="size-7 border-2 border-background ring-0 transition-transform hover:z-10 hover:scale-110">
+                    <AvatarImage src={viewer.userAvatar} alt={viewer.userName} />
+                    <AvatarFallback className="bg-primary/20 text-[10px] font-medium text-primary">
+                      {getInitials(viewer.userName)}
+                    </AvatarFallback>
+                  </Avatar>
+                  {/* Typing indicator - pulsing green dot */}
+                  {viewer.isTyping && (
+                    <span className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-3 w-3 bg-green-500 border border-background"></span>
+                    </span>
+                  )}
+                </div>
               </TooltipTrigger>
               <TooltipContent side="bottom" className="text-xs">
                 <p>{viewer.userName}</p>
-                <p className="text-muted-foreground">Viendo esta página</p>
+                <p className="text-muted-foreground">
+                  {viewer.isTyping ? "Escribiendo..." : "Viendo esta página"}
+                </p>
               </TooltipContent>
             </Tooltip>
           ))}
@@ -71,9 +84,17 @@ export function ActiveViewers({
         </div>
 
         <span className="ml-2 text-xs text-muted-foreground">
-          {viewers.length === 1
-            ? "1 persona viendo"
-            : `${viewers.length} personas viendo`}
+          {typingViewers.length > 0 ? (
+            <span className="text-green-500">
+              {typingViewers.length === 1
+                ? `${typingViewers[0].userName} escribiendo...`
+                : `${typingViewers.length} personas escribiendo...`}
+            </span>
+          ) : viewers.length === 1 ? (
+            "1 persona viendo"
+          ) : (
+            `${viewers.length} personas viendo`
+          )}
         </span>
       </div>
     </TooltipProvider>

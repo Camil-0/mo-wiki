@@ -77,6 +77,34 @@ export const heartbeat = mutation({
   },
 })
 
+// Set typing status - called when user starts/stops typing
+export const setTyping = mutation({
+  args: {
+    pageId: v.id("pages"),
+    isTyping: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity()
+    if (!identity) return { success: false }
+
+    const existing = await ctx.db
+      .query("presence")
+      .withIndex("by_user_page", (q) =>
+        q.eq("userId", identity.subject).eq("pageId", args.pageId)
+      )
+      .first()
+
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        isTyping: args.isTyping,
+        lastTypingAt: args.isTyping ? Date.now() : existing.lastTypingAt,
+      })
+    }
+
+    return { success: true }
+  },
+})
+
 // Leave - called when user leaves the page
 export const leave = mutation({
   args: { pageId: v.id("pages") },
@@ -116,6 +144,7 @@ export const getViewers = query({
 
     // Filter to only active viewers (lastSeen within timeout)
     // Exclude the current user from the list
+    const TYPING_TIMEOUT = 5000 // 5 seconds
     const activeViewers = allPresence
       .filter((p) => p.lastSeen > cutoff && p.userId !== identity.subject)
       .map((p) => ({
@@ -124,6 +153,7 @@ export const getViewers = query({
         userName: p.userName || "Anonymous",
         userAvatar: p.userAvatar,
         lastSeen: p.lastSeen,
+        isTyping: !!(p.isTyping && p.lastTypingAt && (now - p.lastTypingAt) < TYPING_TIMEOUT),
       }))
 
     return activeViewers

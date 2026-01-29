@@ -387,6 +387,27 @@ export const update = mutation({
       throw new Error("Viewers cannot edit pages")
     }
 
+    // Save version snapshot before making changes (rate-limited to every 5 minutes)
+    if (args.content !== undefined && args.content !== page.content) {
+      const fiveMinutesAgo = Date.now() - 5 * 60 * 1000
+      const recentVersion = await ctx.db
+        .query("pageVersions")
+        .withIndex("by_page_created", (q: any) => q.eq("pageId", args.pageId))
+        .order("desc")
+        .first()
+
+      // Only save a new version if no recent version exists or it's older than 5 minutes
+      if (!recentVersion || recentVersion.createdAt < fiveMinutesAgo) {
+        await ctx.db.insert("pageVersions", {
+          pageId: args.pageId,
+          content: page.content, // Save the OLD content before updating
+          title: page.title,
+          createdBy: member.userId,
+          createdAt: Date.now(),
+        })
+      }
+    }
+
     const updates: Record<string, unknown> = {
       updatedBy: member.userId,
       updatedAt: Date.now(),

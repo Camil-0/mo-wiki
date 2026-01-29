@@ -58,8 +58,10 @@ export default defineSchema({
     slug: v.string(),
     icon: v.optional(v.string()),
     coverImage: v.optional(v.string()),
-    latestVersion: v.optional(v.number()), // The absolute latest version (head)
-    snapshotVersion: v.optional(v.number()), // The version of the 'content' field
+    // DEPRECATED: These fields are no longer used after collab rollback
+    // Kept as optional to allow existing data to remain valid during migration
+    latestVersion: v.optional(v.number()),
+    snapshotVersion: v.optional(v.number()),
     parentId: v.optional(v.id("pages")),
     order: v.optional(v.number()), // Order within siblings (same parent)
     tags: v.array(v.string()),
@@ -145,6 +147,8 @@ export default defineSchema({
     userName: v.optional(v.string()),
     userAvatar: v.optional(v.string()),
     lastSeen: v.number(),
+    isTyping: v.optional(v.boolean()),
+    lastTypingAt: v.optional(v.number()),
   })
     .index("by_page", ["pageId"])
     .index("by_user_page", ["userId", "pageId"]),
@@ -223,6 +227,17 @@ export default defineSchema({
   })
     .index("by_board", ["boardId"]),
 
+  // Page version history for recovery
+  pageVersions: defineTable({
+    pageId: v.id("pages"),
+    content: v.string(),
+    title: v.string(),
+    createdBy: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_page", ["pageId"])
+    .index("by_page_created", ["pageId", "createdAt"]),
+
   // Notifications
   notifications: defineTable({
     userId: v.string(),               // Recipient
@@ -255,12 +270,4 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_user_unread", ["userId", "isRead"]),
 
-  // ProseMirror Steps for Collaborative Editing
-  steps: defineTable({
-    pageId: v.id("pages"),
-    clientId: v.string(),     // Client session ID
-    step: v.string(),         // JSON stringified step
-    version: v.number(),      // The version THIS step produces (or starts from? typically version X makes doc X+1)
-  })
-    .index("by_page_version", ["pageId", "version"]), // To get steps > X
 })
