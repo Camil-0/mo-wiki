@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useParams, useRouter } from "next/navigation"
+import { useParams } from "next/navigation"
 import {
     IconChevronRight,
     IconFileText,
@@ -17,7 +17,7 @@ import {
     IconGripVertical,
 } from "@tabler/icons-react"
 import { cn } from "@/lib/utils"
-import { Doc, Id } from "@/convex/_generated/dataModel"
+import { Id } from "@/convex/_generated/dataModel"
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -27,10 +27,15 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
 import { useSortable } from "@dnd-kit/sortable"
-import { CSS } from "@dnd-kit/utilities"
 
 interface PageItemProps {
-    page: Doc<"pages">
+    page: {
+        _id: Id<"pages">
+        title: string
+        slug: string
+        icon?: string
+        type?: "page" | "board"
+    }
     level?: number
     expanded?: boolean
     onExpand?: () => void
@@ -71,35 +76,26 @@ export function PageItem({
     hasParent,
 }: PageItemProps) {
     const params = useParams()
-    const router = useRouter()
     const active = params.slug === page.slug
 
     const {
         attributes,
         listeners,
         setNodeRef,
-        transform,
-        transition,
         isDragging,
     } = useSortable({
         id: page._id,
     })
 
-    const style = {
-        transform: CSS.Transform.toString(transform),
-        transition,
-        opacity: isDragging ? 0.5 : 1,
-    }
-
     return (
-        <div ref={setNodeRef} style={style} className="space-y-0.5">
+        <div ref={setNodeRef} className="space-y-0.5">
             <div
                 style={{ paddingLeft: `${level * 12 + 4}px` }}
                 className={cn(
                     "group relative flex items-center rounded-md py-1.5 px-1 text-sm font-medium transition-all duration-200 w-[240px] max-w-full overflow-hidden shrink-0",
                     active ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground hover:bg-accent/50",
-                    isOver && "bg-primary/10 ring-2 ring-primary ring-dashed",
-                    isDragging && "shadow-lg z-50"
+                    isOver && "bg-primary/10 ring-2 ring-primary/50 rounded-md",
+                    isDragging && "opacity-40"
                 )}
             >
                 {/* Drag handle */}
@@ -246,7 +242,7 @@ export function PageItem({
                                 }}
                             >
                                 <IconPlus className="mr-2 size-4" />
-                                Nueva sub-página
+                                Nueva sub-pagina
                             </DropdownMenuItem>
                             <DropdownMenuItem
                                 onClick={(e) => {
@@ -277,15 +273,12 @@ export function PageItem({
                 </div>
             </div>
 
-            {/* Children with smooth expand animation */}
-            <div
-                className={cn(
-                    "overflow-hidden transition-all duration-200 ease-in-out",
-                    expanded ? "max-h-[2000px] opacity-100" : "max-h-0 opacity-0"
-                )}
-            >
-                {expanded && children}
-            </div>
+            {/* Children rendered by TreeRenderer */}
+            {children && (
+                <div className="transition-all duration-200 ease-in-out">
+                    {children}
+                </div>
+            )}
         </div>
     )
 }
