@@ -342,7 +342,7 @@ export const seed = mutation({
             {
               type: "heading",
               attrs: { level: 2 },
-              content: [{ type: "text", text: "Diferenciadores vs CoinEstate" }],
+              content: [{ type: "text", text: "Diferenciadores vs MO Wiki" }],
             },
             {
               type: "paragraph",

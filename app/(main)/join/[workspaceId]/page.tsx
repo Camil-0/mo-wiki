@@ -141,7 +141,7 @@ export default function JoinPage() {
                 <div className="space-y-2">
                     <h1 className="text-3xl font-bold">Únete a {workspace.name}</h1>
                     <p className="text-muted-foreground">
-                        Has sido invitado a colaborar en este wiki de CoinEstate.
+                        Has sido invitado a colaborar en este wiki de MO Wiki.
                     </p>
                 </div>
 

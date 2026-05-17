@@ -120,7 +120,7 @@ export async function POST(req: Request) {
       console.error("Error fetching context:", error)
     }
 
-    const systemPrompt = `Eres el asistente interno de CoinEstate. Respondes preguntas del equipo sobre la wiki.
+    const systemPrompt = `Eres el asistente interno de MO Wiki. Respondes preguntas del equipo sobre la wiki.
 
 ${context}
 

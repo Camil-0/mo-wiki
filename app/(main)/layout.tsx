@@ -21,7 +21,7 @@ function Header() {
           >
             <Image
               src="/icons/icon-100x100.png"
-              alt="CoinEstate Wiki"
+              alt="MO Wiki"
               width={28}
               height={28}
               className="rounded"

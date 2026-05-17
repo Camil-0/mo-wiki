@@ -9,7 +9,7 @@ interface PendingChange {
   timestamp: number
 }
 
-const STORAGE_KEY = "coinestate-wiki-offline-changes"
+const STORAGE_KEY = "mo-wiki-offline-changes"
 
 export function useOffline() {
   const [isOnline, setIsOnline] = useState(true)

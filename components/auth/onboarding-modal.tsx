@@ -64,7 +64,7 @@ export function OnboardingModal() {
         <Dialog open={isOpen} onOpenChange={() => { }}>
             <DialogContent className="sm:max-w-[425px]">
                 <DialogHeader>
-                    <DialogTitle>🎉 ¡Bienvenido a CoinEstate Wiki!</DialogTitle>
+                    <DialogTitle>🎉 ¡Bienvenido a MO Wiki!</DialogTitle>
                     <DialogDescription>
                         Para que tus colegas te reconozcan, por favor dinos cómo te llamas.
                     </DialogDescription>
